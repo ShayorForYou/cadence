@@ -168,14 +168,23 @@ fun HomeScreen(vm: BuddyViewModel, onPair: () -> Unit, onOpenSettings: () -> Uni
             }
         }
 
-        // Content dissolves into the status bar instead of colliding with it.
-        Box(Modifier.fillMaxWidth().windowInsetsTopHeight(WindowInsets.statusBars).background(base))
+        // Once content scrolls under the status bar it dissolves there; at rest the aurora runs
+        // edge to edge with nothing drawn over it.
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .windowInsetsTopHeight(WindowInsets.statusBars)
+                .padding(bottom = 0.dp)
+                .graphicsLayer { alpha = (scroll.value / 240f).coerceIn(0f, 1f) }
+                .background(Brush.verticalGradient(listOf(base.copy(alpha = 0.85f), base.copy(alpha = 0.55f)))),
+        )
         Box(
             Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .height(24.dp)
-                .background(Brush.verticalGradient(listOf(base, Color.Transparent))),
+                .height(28.dp)
+                .graphicsLayer { alpha = (scroll.value / 240f).coerceIn(0f, 1f) }
+                .background(Brush.verticalGradient(listOf(base.copy(alpha = 0.55f), Color.Transparent))),
         )
 
         NoticeHost(vm, Modifier.align(Alignment.BottomCenter))
@@ -228,7 +237,7 @@ private fun Hero(device: AudioDevice?, breath: State<Float>, scroll: ScrollState
                     val s = scroll.value.toFloat()
                     val k = (s / 640f).coerceIn(0f, 1f)
                     translationY = s * 0.42f
-                    alpha = 1f - k * 0.9f
+                    alpha = 1f - (s / 380f).coerceIn(0f, 1f)
                     scaleX = 1f - k * 0.1f
                     scaleY = 1f - k * 0.1f
                 },
