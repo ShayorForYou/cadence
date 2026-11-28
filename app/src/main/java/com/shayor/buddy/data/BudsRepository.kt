@@ -39,7 +39,8 @@ class BudsRepository(context: Context) {
     private val reportedBattery = HashMap<String, Int>()
     private var started = false
 
-    private val _status = MutableStateFlow(BtStatus.Off)
+    // Read the real state up front so the first frame isn't a flash of the "Bluetooth off" screen.
+    private val _status = MutableStateFlow(currentStatus())
     val status: StateFlow<BtStatus> = _status.asStateFlow()
 
     private val _devices = MutableStateFlow<List<AudioDevice>>(emptyList())
@@ -109,14 +110,19 @@ class BudsRepository(context: Context) {
         requested.clear()
     }
 
-    fun refresh() {
+    private fun currentStatus(): BtStatus {
         val adapter = adapter
-        val status = when {
+        return when {
             adapter == null -> BtStatus.Unsupported
             !hasPermission() -> BtStatus.NeedsPermission
             !adapter.isEnabled -> BtStatus.Off
             else -> BtStatus.Ready
         }
+    }
+
+    fun refresh() {
+        val adapter = adapter
+        val status = currentStatus()
         _status.value = status
         if (status != BtStatus.Ready || adapter == null) {
             _devices.value = emptyList()

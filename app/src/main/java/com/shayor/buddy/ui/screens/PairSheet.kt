@@ -51,7 +51,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -68,7 +67,6 @@ import com.shayor.buddy.ui.components.PillButton
 import com.shayor.buddy.ui.components.bounceClick
 import com.shayor.buddy.ui.components.rememberLoopClock
 import com.shayor.buddy.ui.theme.Buddy
-import com.shayor.buddy.ui.theme.LocalPalette
 import kotlinx.coroutines.delay
 
 /** Buddy's own pairing sheet: scans for audio outputs only and pairs with a tap. */
@@ -99,18 +97,11 @@ fun PairSheet(vm: BuddyViewModel, onDismiss: () -> Unit, onOpenSettings: () -> U
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
-        containerColor = lerp(LocalPalette.current.base, Color.White, 0.06f),
-        contentColor = Buddy.Text,
-        scrimColor = Color.Black.copy(alpha = 0.62f),
-        dragHandle = {
-            Box(
-                Modifier
-                    .padding(top = 12.dp, bottom = 4.dp)
-                    .size(width = 36.dp, height = 4.dp)
-                    .background(Buddy.HairlineStrong, CircleShape),
-            )
-        },
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        containerColor = Buddy.colors.surface,
+        contentColor = Buddy.colors.text,
+        scrimColor = Color.Black.copy(alpha = 0.4f),
+        dragHandle = { SheetHandle() },
     ) {
         Column(
             Modifier
@@ -120,9 +111,9 @@ fun PairSheet(vm: BuddyViewModel, onDismiss: () -> Unit, onOpenSettings: () -> U
                 .padding(bottom = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Radar(scanning, Modifier.padding(top = 8.dp).size(150.dp))
+            Radar(scanning, Modifier.padding(top = 8.dp).size(140.dp))
             Spacer(Modifier.height(8.dp))
-            Text("Add earbuds", style = MaterialTheme.typography.headlineSmall)
+            Text("Add earbuds", style = MaterialTheme.typography.headlineSmall, color = Buddy.colors.text)
             Spacer(Modifier.height(6.dp))
             AnimatedContent(
                 targetState = hint(scanning, nearby.isEmpty()),
@@ -132,7 +123,7 @@ fun PairSheet(vm: BuddyViewModel, onDismiss: () -> Unit, onOpenSettings: () -> U
                 Text(
                     it,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Buddy.TextDim,
+                    color = Buddy.colors.textDim,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -182,22 +173,24 @@ private fun hint(scanning: Boolean, empty: Boolean): String = when {
 /** Expanding champagne rings around a bud while discovery runs. */
 @Composable
 private fun Radar(scanning: Boolean, modifier: Modifier = Modifier) {
-    val accent = LocalPalette.current.accent2
+    val c = Buddy.colors
+    val accent = c.accent
+    val guide = c.line
     val clock = rememberLoopClock(active = scanning, periodMillis = 2_400)
     val strength = animateFloatAsState(if (scanning) 1f else 0f, tween(600), label = "radar")
     Box(
         modifier.drawBehind {
             val inner = 32.dp.toPx()
             val outer = size.minDimension / 2f
-            val stroke = Stroke(1.2.dp.toPx())
-            drawCircle(Buddy.Hairline, radius = outer * 0.72f, style = stroke)
+            val stroke = Stroke(1.dp.toPx())
+            drawCircle(guide, radius = outer * 0.72f, style = stroke)
             if (strength.value > 0f) {
                 for (i in 0 until 3) {
                     val p = (clock.value + i / 3f) % 1f
                     drawCircle(
                         accent,
                         radius = inner + (outer - inner) * p,
-                        alpha = 0.42f * (1f - p) * strength.value,
+                        alpha = 0.3f * (1f - p) * strength.value,
                         style = stroke,
                     )
                 }
@@ -207,19 +200,21 @@ private fun Radar(scanning: Boolean, modifier: Modifier = Modifier) {
     ) {
         Box(
             Modifier
-                .size(64.dp)
-                .background(Buddy.SurfaceHigh, CircleShape)
-                .border(1.dp, Buddy.HairlineStrong, CircleShape),
+                .size(60.dp)
+                .border(1.dp, c.lineStrong, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Rounded.Earbuds, contentDescription = null, tint = Buddy.Text, modifier = Modifier.size(28.dp))
+            Icon(Icons.Rounded.Earbuds, contentDescription = null, tint = c.text, modifier = Modifier.size(26.dp))
         }
     }
 }
 
 @Composable
 private fun NearbyRow(device: NearbyDevice, modifier: Modifier = Modifier, onPair: () -> Unit) {
+    val c = Buddy.colors
     val busy = device.pair == PairState.Pairing || device.pair == PairState.Paired
+    val wash = c.line
+    val line = c.line
     val highlight = animateFloatAsState(if (busy) 1f else 0f, tween(300), label = "row")
     Row(
         modifier
@@ -229,19 +224,19 @@ private fun NearbyRow(device: NearbyDevice, modifier: Modifier = Modifier, onPai
             .drawBehind {
                 // A soft wash while pairing, and a hairline beneath every row.
                 if (highlight.value > 0f) {
-                    drawRoundRect(Buddy.Text, cornerRadius = CornerRadius(16.dp.toPx()), alpha = 0.04f * highlight.value)
+                    drawRoundRect(wash, cornerRadius = CornerRadius(14.dp.toPx()), alpha = highlight.value)
                 }
-                val line = 1.dp.toPx()
-                drawRect(lerp(Buddy.Hairline, Buddy.HairlineStrong, highlight.value), Offset(0f, size.height - line), Size(size.width, line))
+                val w = 1.dp.toPx()
+                drawRect(line, Offset(0f, size.height - w), Size(size.width, w), alpha = 1f - highlight.value)
             }
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(36.dp).border(1.dp, Buddy.Hairline, CircleShape),
+            Modifier.size(38.dp).border(1.dp, c.lineStrong, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(device.kind.icon, contentDescription = null, tint = Buddy.Text, modifier = Modifier.size(20.dp))
+            Icon(device.kind.icon, contentDescription = null, tint = c.text, modifier = Modifier.size(20.dp))
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
@@ -253,8 +248,8 @@ private fun NearbyRow(device: NearbyDevice, modifier: Modifier = Modifier, onPai
             ) {
                 Text(
                     it,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (device.pair == PairState.Failed) Buddy.Danger else Buddy.TextDim,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (device.pair == PairState.Failed) c.danger else c.textDim,
                     maxLines = 1,
                 )
             }
@@ -267,7 +262,7 @@ private fun NearbyRow(device: NearbyDevice, modifier: Modifier = Modifier, onPai
         ) { state ->
             when (state) {
                 PairState.Pairing -> Spinner(Modifier.size(20.dp))
-                PairState.Paired -> Icon(Icons.Rounded.Check, contentDescription = "Paired", tint = Buddy.Text)
+                PairState.Paired -> Icon(Icons.Rounded.Check, contentDescription = "Paired", tint = c.accent)
                 else -> SignalBars(device.rssi, Modifier.size(width = 18.dp, height = 14.dp))
             }
         }
@@ -289,12 +284,13 @@ private fun subtitle(device: NearbyDevice): String = when (device.pair) {
 
 @Composable
 private fun Spinner(modifier: Modifier = Modifier) {
-    val accent = LocalPalette.current.accent2
+    val accent = Buddy.colors.accent
+    val track = Buddy.colors.line
     val clock = rememberLoopClock(active = true, periodMillis = 900)
     Box(
         modifier.drawBehind {
             val w = 2.dp.toPx()
-            drawCircle(Buddy.Hairline, radius = size.minDimension / 2f - w / 2f, style = Stroke(w))
+            drawCircle(track, radius = size.minDimension / 2f - w / 2f, style = Stroke(w))
             drawArc(
                 accent,
                 startAngle = clock.value * 360f,
@@ -317,6 +313,8 @@ private fun SignalBars(rssi: Int?, modifier: Modifier = Modifier) {
         rssi > -75 -> 2
         else -> 1
     }
+    val on = Buddy.colors.textDim
+    val off = Buddy.colors.line
     Box(
         modifier
             .graphicsLayer { alpha = if (rssi == null) 0f else 1f }
@@ -326,7 +324,7 @@ private fun SignalBars(rssi: Int?, modifier: Modifier = Modifier) {
                 for (i in 0 until 3) {
                     val h = size.height * (0.45f + 0.275f * i)
                     drawRoundRect(
-                        if (i < bars) Buddy.Text else Buddy.HairlineStrong,
+                        if (i < bars) on else off,
                         topLeft = Offset(i * (w + gap), size.height - h),
                         size = Size(w, h),
                         cornerRadius = CornerRadius(w / 2f),
@@ -336,7 +334,7 @@ private fun SignalBars(rssi: Int?, modifier: Modifier = Modifier) {
     )
 }
 
-private val DeviceKind.icon: ImageVector
+internal val DeviceKind.icon: ImageVector
     get() = when (this) {
         DeviceKind.Earbuds -> Icons.Rounded.Earbuds
         DeviceKind.Headphones -> Icons.Rounded.Headphones

@@ -9,110 +9,115 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.shayor.buddy.R
 
-/** A colour mood: a deep base, four drifting aurora fields, and a two-stop accent gradient. */
-@Immutable
-data class Palette(
-    val name: String,
-    val base: Color,
-    val blobs: List<Color>,
-    val accent: Color,
-    val accent2: Color,
-    val onAccent: Color,
-) {
-    val brush: Brush = Brush.horizontalGradient(listOf(accent, accent2))
-}
+// --- Type -----------------------------------------------------------------------------------------
 
-object Palettes {
-    val Aurora = Palette(
-        name = "Aurora",
-        base = Color(0xFF0A0918),
-        blobs = listOf(Color(0xFF6A4BFF), Color(0xFF19C3D6), Color(0xFFC94BFF), Color(0xFF2E5BFF)),
-        accent = Color(0xFFA493FF),
-        accent2 = Color(0xFF52E3EA),
-        onAccent = Color(0xFF0A0918),
-    )
-    val Sunset = Palette(
-        name = "Sunset",
-        base = Color(0xFF15090F),
-        blobs = listOf(Color(0xFFFF6A5C), Color(0xFFFFAE5C), Color(0xFFB8398F), Color(0xFFFF3D7F)),
-        accent = Color(0xFFFF8F70),
-        accent2 = Color(0xFFFFCB78),
-        onAccent = Color(0xFF1A0A0E),
-    )
-    val Lagoon = Palette(
-        name = "Lagoon",
-        base = Color(0xFF051219),
-        blobs = listOf(Color(0xFF0E8FB8), Color(0xFF1FD1A8), Color(0xFF2B62E8), Color(0xFF14B8D9)),
-        accent = Color(0xFF46E5CC),
-        accent2 = Color(0xFF62AEFF),
-        onAccent = Color(0xFF041016),
-    )
-    val all = listOf(Aurora, Sunset, Lagoon)
-}
+private fun manrope(weight: Int) = Font(
+    R.font.manrope,
+    weight = FontWeight(weight),
+    variationSettings = FontVariation.Settings(FontVariation.weight(weight)),
+)
 
-val LocalPalette = compositionLocalOf { Palettes.Aurora }
+/** Manrope throughout: hairline-light for numbers and names, medium for what you read. */
+val Manrope = FontFamily(manrope(200), manrope(300), manrope(400), manrope(500), manrope(600))
 
-/** Neutrals shared by every palette: text and frosted-glass surfaces are white at varying strength. */
-object Buddy {
-    val Ink = Color(0xFF0A0918)
-    val Surface = Color(0xFF15132A)
-    val SurfaceHigh = Color(0xFF221F3A)
-    val Glass = Color(0x14FFFFFF)
-    val GlassStrong = Color(0x24FFFFFF)
-    val Hairline = Color(0x1CFFFFFF)
-    val HairlineStrong = Color(0x38FFFFFF)
-
-    val Text = Color(0xFFF8F7FC)
-    val TextDim = Color(0xB8F8F7FC)
-    val TextFaint = Color(0x75F8F7FC)
-
-    val Danger = Color(0xFFFF5C72)
+object Type {
+    /** Battery figures. */
+    val Figure = TextStyle(fontFamily = Manrope, fontWeight = FontWeight(200), fontSize = 34.sp, lineHeight = 38.sp, letterSpacing = (-1.2).sp)
+    val FigureUnit = TextStyle(fontFamily = Manrope, fontWeight = FontWeight(300), fontSize = 12.sp, lineHeight = 14.sp)
+    /** Device name. */
+    val Title = TextStyle(fontFamily = Manrope, fontWeight = FontWeight(300), fontSize = 22.sp, lineHeight = 28.sp, letterSpacing = (-0.4).sp)
+    /** Small tracked capitals: section heads, statuses, button labels. */
+    val Caps = TextStyle(fontFamily = Manrope, fontWeight = FontWeight(600), fontSize = 10.sp, lineHeight = 13.sp, letterSpacing = 1.6.sp)
 }
 
 private val BuddyTypography = Typography(
-    displayLarge = TextStyle(fontWeight = FontWeight.Light, fontSize = 44.sp, lineHeight = 48.sp, letterSpacing = (-1).sp),
-    displayMedium = TextStyle(fontWeight = FontWeight.Normal, fontSize = 30.sp, lineHeight = 36.sp, letterSpacing = (-0.6).sp),
-    headlineSmall = TextStyle(fontWeight = FontWeight.Normal, fontSize = 22.sp, lineHeight = 28.sp, letterSpacing = (-0.3).sp),
-    titleMedium = TextStyle(fontWeight = FontWeight.Medium, fontSize = 16.sp, lineHeight = 22.sp),
-    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = 0.1.sp),
-    bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp),
-    labelLarge = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 14.sp, letterSpacing = 0.2.sp),
-    labelSmall = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 11.sp, letterSpacing = 1.2.sp),
+    displayMedium = TextStyle(fontFamily = Manrope, fontWeight = FontWeight(300), fontSize = 24.sp, lineHeight = 30.sp, letterSpacing = (-0.8).sp),
+    headlineSmall = TextStyle(fontFamily = Manrope, fontWeight = FontWeight(300), fontSize = 19.sp, lineHeight = 24.sp, letterSpacing = (-0.4).sp),
+    titleMedium = TextStyle(fontFamily = Manrope, fontWeight = FontWeight(500), fontSize = 14.sp, lineHeight = 18.sp, letterSpacing = (-0.1).sp),
+    bodyLarge = TextStyle(fontFamily = Manrope, fontWeight = FontWeight(400), fontSize = 14.sp, lineHeight = 21.sp),
+    bodyMedium = TextStyle(fontFamily = Manrope, fontWeight = FontWeight(400), fontSize = 13.sp, lineHeight = 19.sp),
+    bodySmall = TextStyle(fontFamily = Manrope, fontWeight = FontWeight(400), fontSize = 12.sp, lineHeight = 16.sp),
+    labelLarge = TextStyle(fontFamily = Manrope, fontWeight = FontWeight(600), fontSize = 11.sp, letterSpacing = 2.sp),
+    labelMedium = TextStyle(fontFamily = Manrope, fontWeight = FontWeight(500), fontSize = 12.sp, letterSpacing = 0.2.sp),
 )
 
-/** Palette changes cross-fade over 700 ms rather than snapping. */
-@Composable
-fun BuddyTheme(palette: Palette = Palettes.Aurora, content: @Composable () -> Unit) {
-    val spec = tween<Color>(700)
-    val base by animateColorAsState(palette.base, spec, label = "base")
-    val b0 by animateColorAsState(palette.blobs[0], spec, label = "b0")
-    val b1 by animateColorAsState(palette.blobs[1], spec, label = "b1")
-    val b2 by animateColorAsState(palette.blobs[2], spec, label = "b2")
-    val b3 by animateColorAsState(palette.blobs[3], spec, label = "b3")
-    val accent by animateColorAsState(palette.accent, spec, label = "accent")
-    val accent2 by animateColorAsState(palette.accent2, spec, label = "accent2")
-    val onAccent by animateColorAsState(palette.onAccent, spec, label = "onAccent")
-    val animated = Palette(palette.name, base, listOf(b0, b1, b2, b3), accent, accent2, onAccent)
+// --- Colour ---------------------------------------------------------------------------------------
 
-    val colors = darkColorScheme(
-        background = base,
-        surface = Buddy.Surface,
-        primary = accent,
-        onPrimary = onAccent,
-        onBackground = Buddy.Text,
-        onSurface = Buddy.Text,
-        onSurfaceVariant = Buddy.TextDim,
-        outline = Buddy.Hairline,
+/** A metal-toned accent. [light] is kept for the data model; the app is dark only. */
+@Immutable
+data class Palette(val name: String, val light: Color, val dark: Color)
+
+object Palettes {
+    val Champagne = Palette("Champagne", light = Color(0xFFCDB68C), dark = Color(0xFFCDB68C))
+    val Silver = Palette("Silver", light = Color(0xFFC9CDD3), dark = Color(0xFFC9CDD3))
+    val RoseGold = Palette("Rose gold", light = Color(0xFFD7A99B), dark = Color(0xFFD7A99B))
+    val Ice = Palette("Ice", light = Color(0xFFA8C3DA), dark = Color(0xFFA8C3DA))
+    val all = listOf(Champagne, Silver, RoseGold, Ice)
+}
+
+/** Every colour the UI draws with: black, greys and hairlines, plus one accent. */
+@Immutable
+data class BuddyColors(
+    val background: Color,
+    val surface: Color,
+    val line: Color,
+    val lineStrong: Color,
+    val text: Color,
+    val textDim: Color,
+    val textFaint: Color,
+    val accent: Color,
+    val onAccent: Color,
+    val danger: Color,
+)
+
+private fun colors(accent: Color) = BuddyColors(
+    background = Color(0xFF050505),
+    surface = Color(0xFF101010),
+    line = Color(0xFF1C1C1C),
+    lineStrong = Color(0xFF2E2E2E),
+    text = Color(0xFFF2F0EC),
+    textDim = Color(0xFF8E8C88),
+    textFaint = Color(0xFF55534F),
+    accent = accent,
+    onAccent = Color(0xFF050505),
+    danger = Color(0xFFE5786D),
+)
+
+val LocalBuddyColors = staticCompositionLocalOf { colors(Palettes.Champagne.dark) }
+
+object Buddy {
+    val colors: BuddyColors
+        @Composable get() = LocalBuddyColors.current
+}
+
+/** Always dark; accent changes cross-fade. */
+@Composable
+fun BuddyTheme(palette: Palette = Palettes.Champagne, content: @Composable () -> Unit) {
+    val accent by animateColorAsState(palette.dark, tween(500), label = "accent")
+    val c = colors(accent)
+    val scheme = darkColorScheme(
+        background = c.background,
+        surface = c.surface,
+        surfaceContainerLow = c.surface,
+        primary = c.accent,
+        onPrimary = c.onAccent,
+        onBackground = c.text,
+        onSurface = c.text,
+        onSurfaceVariant = c.textDim,
+        outline = c.line,
     )
-    MaterialTheme(colorScheme = colors, typography = BuddyTypography) {
-        CompositionLocalProvider(LocalPalette provides animated, LocalContentColor provides Buddy.Text, content = content)
+    MaterialTheme(colorScheme = scheme, typography = BuddyTypography) {
+        CompositionLocalProvider(LocalBuddyColors provides c, LocalContentColor provides c.text, content = content)
     }
 }

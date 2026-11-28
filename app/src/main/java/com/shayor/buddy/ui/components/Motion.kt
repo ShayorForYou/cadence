@@ -60,13 +60,13 @@ fun rememberLoopClock(active: Boolean, periodMillis: Int): State<Float> {
 fun Modifier.reveal(index: Int): Modifier {
     val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        delay(70L * index)
-        progress.animateTo(1f, tween(durationMillis = 900, easing = EaseOutExpo))
+        delay(50L * index)
+        progress.animateTo(1f, tween(durationMillis = 700, easing = EaseOutExpo))
     }
     return graphicsLayer {
         val p = progress.value
         alpha = p
-        translationY = (1f - p) * 16.dp.toPx()
+        translationY = (1f - p) * 8.dp.toPx()
     }
 }
 
@@ -74,7 +74,7 @@ fun Modifier.reveal(index: Int): Modifier {
 @Composable
 fun Modifier.bounceClick(
     enabled: Boolean = true,
-    pressedScale: Float = 0.96f,
+    pressedScale: Float = 0.97f,
     onClickLabel: String? = null,
     onClick: () -> Unit,
 ): Modifier {
@@ -82,7 +82,7 @@ fun Modifier.bounceClick(
     val pressed by interaction.collectIsPressedAsState()
     val scale = animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
-        animationSpec = spring(dampingRatio = 0.55f, stiffness = 700f),
+        animationSpec = spring(dampingRatio = 0.8f, stiffness = 800f),
         label = "press",
     )
     return graphicsLayer {
