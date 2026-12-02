@@ -4,18 +4,33 @@ plugins {
 }
 
 android {
-    namespace = "com.shayor.buddy"
+    namespace = "com.shayor.cadence"
     compileSdk {
         version = release(37) { minorApiLevel = 1 }
     }
     buildToolsVersion = "37.0.0"
 
     defaultConfig {
-        applicationId = "com.shayor.buddy"
+        applicationId = "com.shayor.cadence"
         minSdk = 26
         targetSdk = 37
         versionCode = 1
         versionName = "1.0.0"
+    }
+
+    // CI signs releases with the key from repository secrets (see .github/workflows/release.yml). Without these
+    // variables, e.g. on a dev machine, release builds use the debug key so `installRelease` still works; CI refuses
+    // to publish a debug-signed APK.
+    val releaseKeystore = System.getenv("SIGNING_KEYSTORE_PATH")?.let(::file)?.takeIf { it.exists() }
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = System.getenv("SIGNING_STORE_PASSWORD")
+                keyAlias = System.getenv("SIGNING_KEY_ALIAS")
+                keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -23,8 +38,7 @@ android {
             optimization {
                 enable = true
             }
-            // Debug key so a local release build installs; swap for a real key before publishing.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (releaseKeystore != null) "release" else "debug")
         }
     }
     compileOptions {
@@ -33,6 +47,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     androidResources {
         localeFilters += "en"

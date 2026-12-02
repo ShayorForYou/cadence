@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The touch strip of bud_art_*, alone, for lighting the stem (tinted to the accent in code). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="100dp"
+    android:height="160dp"
+    android:viewportWidth="100"
+    android:viewportHeight="160">
+    <group android:rotation="-7" android:pivotX="40" android:pivotY="58">
+        <path android:fillColor="#FFFFFFFF" android:fillAlpha="0.3" android:pathData="M40,76 L40,76 A10,10 0 0 1 50,86 L50,124 A10,10 0 0 1 40,134 L40,134 A10,10 0 0 1 30,124 L30,86 A10,10 0 0 1 40,76 Z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M40,82 L40,82 A6,6 0 0 1 46,88 L46,122 A6,6 0 0 1 40,128 L40,128 A6,6 0 0 1 34,122 L34,88 A6,6 0 0 1 40,82 Z" />
+    </group>
+</vector>

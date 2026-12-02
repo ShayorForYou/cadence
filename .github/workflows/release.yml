@@ -1,0 +1,118 @@
+# Pushing a version tag (v1.0.0, v1.2.3 …) builds and publishes a release: unit tests, lint, then a signed
+# universal APK (the app has no native code, so one file runs on every phone).
+#
+# The tag must match versionName in app/build.gradle.kts (tag v1.2.0 ⇔ versionName = "1.2.0"), so the APK and the
+# release always agree. The release text comes from .github/release-notes/<tag>.md; without that file, GitHub's
+# generated notes are used.
+#
+# Needs four repository secrets (Settings → Secrets and variables → Actions), the same names as APK Extractor:
+#   KEYSTORE_BASE64    the release keystore, base64-encoded: base64 -i release.jks | pbcopy
+#   KEYSTORE_PASSWORD  its store password
+#   KEY_ALIAS          the key's alias
+#   KEY_PASSWORD       the key's password
+# Without them the run fails before building: a release is never published unsigned or with the debug key.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check the tag matches the app version
+        id: version
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          version=$(sed -nE 's/^[[:space:]]*versionName = "(.*)"/\1/p' app/build.gradle.kts)
+          test -n "$version" || { echo "::error::No versionName in app/build.gradle.kts"; exit 1; }
+          if [ "$tag" != "v$version" ]; then
+            echo "::error::Tag $tag doesn't match versionName $version in app/build.gradle.kts. Tag v$version instead, or bump versionName."
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Repository secret $name is not set. See the top of .github/workflows/release.yml."
+              exit 1
+            fi
+          done
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Test and lint
+        run: ./gradlew testDebugUnitTest lintDebug --no-daemon
+
+      - name: Build the signed APK
+        env:
+          SIGNING_KEYSTORE_PATH: ${{ runner.temp }}/release.jks
+          SIGNING_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Verify the signature and name the file
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
+          apk=app/build/outputs/apk/release/app-release.apk
+          test -f "$apk" || { echo "::error::No signed APK"; ls -l app/build/outputs/apk/release; exit 1; }
+          "$apksigner" verify "$apk"
+          # Belt and braces: never publish an APK signed with a debug key.
+          if "$apksigner" verify --print-certs "$apk" | grep -q "CN=Android Debug"; then
+            echo "::error::The APK is signed with a debug key. Check the KEYSTORE_* secrets."
+            exit 1
+          fi
+          mkdir dist
+          cp "$apk" "dist/cadence-$TAG.apk"
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+          ls -l dist
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          notes=".github/release-notes/$TAG.md"
+          if [ -f "$notes" ]; then notes_arg=(--notes-file "$notes"); else notes_arg=(--generate-notes); fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # Re-running a tag's workflow refreshes its files instead of failing.
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --verify-tag --title "Cadence $TAG" "${notes_arg[@]}"
+          fi
+
+      - name: Upload test and lint reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports
+          path: app/build/reports
+
+      - name: Remove the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"

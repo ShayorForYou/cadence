@@ -6,3 +6,12 @@ local.properties
 *.iml
 .DS_Store
 .kotlin/
+/captures
+.externalNativeBuild
+.cxx
+# APKs from Android Studio's "Generate Signed APK"; releases are built by CI instead.
+/app/release
+# Never commit signing keys or their passwords.
+*.jks
+*.keystore
+keystore.properties

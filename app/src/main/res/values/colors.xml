@@ -1,8 +1,4 @@
 <resources>
-    <!-- Buddy is dark only: the window matches the app's black. -->
-    <color name="ink">#FF050505</color>
-    <color name="ink_text">#FFF2F0EC</color>
-    <color name="mark">#FFCDB68C</color>
-    <!-- Launcher icon mark. -->
-    <color name="mark_on_dark">#FFCDB68C</color>
+    <!-- Launch screen: the app's own light background, so the hand-off is seamless. -->
+    <color name="ink">#FFF4F4F2</color>
 </resources>
