@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The in-app earbud, for the notification on light shades. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:drawable="@drawable/bud_art_light" />

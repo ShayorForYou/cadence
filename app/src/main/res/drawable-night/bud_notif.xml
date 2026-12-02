@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The lighter in-app earbud, for the notification on dark shades. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:drawable="@drawable/bud_art_dark" />

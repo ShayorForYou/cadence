@@ -1,0 +1,4 @@
+<resources>
+    <!-- Launch screen: the app's own light background, so the hand-off is seamless. -->
+    <color name="ink">#FFF4F4F2</color>
+</resources>
