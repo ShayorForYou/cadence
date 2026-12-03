@@ -139,6 +139,16 @@ data class BassWave(val min: Int, val max: Int, val level: Int)
 
 enum class Pod(val id: Int) { Left(1), Right(2), Case(3) }
 
+/**
+ * One device the earbuds know (dual connection connects up to two; recently used ones stay listed
+ * after they leave, with [connected] false). [here] is the link this app talks over, i.e. this
+ * phone; [kind] is the earbuds' own device-type byte (Buds 4 report 0x09 for a phone, 0x18 for a Mac).
+ */
+data class BudsLink(val address: String, val name: String, val kind: Int, val here: Boolean, val connected: Boolean = true) {
+    val computer: Boolean
+        get() = kind == 0x18 || Regex("(?i)mac|book|laptop|\\bpc\\b|windows|desktop|surface|thinkpad|ideapad|zenbook").containsMatchIn(name)
+}
+
 internal class OpFrame(val cmd: Int, val type: Int, val seq: Int, val payload: ByteArray)
 
 internal object OnePlusProtocol {
@@ -170,6 +180,8 @@ internal object OnePlusProtocol {
     const val C_EQ = 0x0F
     const val C_CUSTOM_EQ = 0x22
     const val C_BASSWAVE = 0x24
+    /** Devices the earbuds are connected to; also pushed as topic [TOPIC_DEVICES] when it changes. */
+    const val C_DEVICES = 0x12
 
     // Setter command ids (type 0x04).
     const val S_FIND = 0x00
@@ -200,6 +212,7 @@ internal object OnePlusProtocol {
     const val TOPIC_BATTERY = 0x01
     const val TOPIC_WEAR = 0x02
     const val TOPIC_ANC = 0x03
+    const val TOPIC_DEVICES = 0x06
     /** Game mode changed (seen on Buds 4 right after a 0x0403 write): `[0x05][0|1]`. */
     const val TOPIC_GAME = 0x05
     /** Push topic 15, "public events"; flag bit 0 carries the alert (prompt tone) volume. */
@@ -427,6 +440,30 @@ internal object OnePlusProtocol {
         }
         val buds = listOfNotNull(builds[1], builds[2]).distinct()
         return buds.joinToString(" / ").ifEmpty { text }
+    }
+
+    /**
+     * `[count]` then count × `[address, 6 bytes little-endian][kind][state][here][nameLen][name UTF-8]`,
+     * state 2 = connected, 0 = remembered but gone. E.g.
+     * `02 | 07426c84589c 18 02 00 0b "MacBook Air" | 27884906839c 09 02 01 05 "Phone"`.
+     */
+    fun parseDevices(body: ByteArray, from: Int): List<BudsLink>? {
+        val count = body.u(from) ?: return null
+        val out = ArrayList<BudsLink>(count)
+        var i = from + 1
+        repeat(count) {
+            if (i + 10 > body.size) return out
+            val address = (5 downTo 0).joinToString(":") { "%02X".format(body[i + it]) }
+            val kind = body.u(i + 6) ?: return out
+            val connected = (body.u(i + 7) ?: 0) != 0
+            val here = body.u(i + 8) == 1
+            val len = body.u(i + 9) ?: return out
+            if (i + 10 + len > body.size) return out
+            val name = String(body, i + 10, len, Charsets.UTF_8).trim()
+            out += BudsLink(address, name.ifEmpty { address }, kind, here, connected)
+            i += 10 + len
+        }
+        return out
     }
 
     private fun ByteArray.u(i: Int): Int? = if (i in indices) this[i].toInt() and 0xFF else null

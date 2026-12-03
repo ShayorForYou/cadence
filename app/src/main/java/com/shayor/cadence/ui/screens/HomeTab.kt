@@ -38,6 +38,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.rounded.Hearing
+import androidx.compose.material.icons.rounded.Laptop
+import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NoiseControlOff
 import androidx.compose.material.icons.rounded.NotificationsActive
@@ -66,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shayor.cadence.data.AudioDevice
 import com.shayor.cadence.data.LinkState
+import com.shayor.cadence.data.oneplus.BudsLink
 import com.shayor.cadence.data.oneplus.ControlLink
 import com.shayor.cadence.data.oneplus.Level
 import com.shayor.cadence.data.oneplus.NoiseMode
@@ -75,6 +78,7 @@ import com.shayor.cadence.ui.CadenceViewModel
 import com.shayor.cadence.ui.components.BudArt
 import com.shayor.cadence.ui.components.CadenceButton
 import com.shayor.cadence.ui.components.CaseArt
+import com.shayor.cadence.ui.components.ChoiceRow
 import com.shayor.cadence.ui.components.EmptyArt
 import com.shayor.cadence.ui.components.EmptyState
 import com.shayor.cadence.ui.components.Meter
@@ -136,6 +140,10 @@ fun ColumnScope.HomeTab(
                 BatteryPanel(op, op.loading)
                 SectionLabel("Noise control")
                 NoisePanel(op.noise, vm::setNoise, op.loading)
+                op.links?.filter { it.connected }?.takeIf { it.size >= 2 }?.let { links ->
+                    SectionLabel("Audio source")
+                    SourcePanel(vm, device, links)
+                }
             } else if (device.onePlus && op.link == ControlLink.Unavailable) {
                 Spacer(Modifier.height(20.dp))
                 EmptyState(
@@ -256,6 +264,46 @@ private fun NoisePanel(mode: NoiseMode?, onSelect: (NoiseMode) -> Unit, loading:
                 }
             }
         }
+    }
+}
+
+// --- Dual connection --------------------------------------------------------------------------
+
+/**
+ * The devices the earbuds are connected to. Tapping one moves the music there; both stay connected
+ * (only this phone's media link is dropped or restored), so the selection is that link's real state.
+ */
+@Composable
+private fun SourcePanel(vm: CadenceViewModel, device: AudioDevice, links: List<BudsLink>) {
+    val c = Cadence.colors
+    val others = links.filterNot { it.here }
+    val switchingTo by vm.switchingTo.collectAsStateWithLifecycle()
+    Panel(padding = 8.dp) {
+        links.sortedByDescending { it.here }.forEach { link ->
+            val selected = if (link.here) device.media else !device.media && link == others.firstOrNull()
+            val busy = switchingTo == link.address
+            ChoiceRow(
+                title = link.name,
+                selected = selected,
+                onClick = { if (selected) Unit else if (link.here) vm.switchHere() else vm.switchTo(link) },
+                busy = busy,
+                enabled = switchingTo == null,
+                caption = when {
+                    busy -> "Switching…"
+                    link.here && selected -> "This phone · Music plays from here"
+                    link.here -> "This phone · Tap to switch here"
+                    selected -> "Music plays from here"
+                    else -> "Connected · Tap to switch"
+                },
+                icon = if (link.computer) Icons.Rounded.Laptop else Icons.Rounded.Smartphone,
+            )
+        }
+        Text(
+            "Switching moves your music. Both stay connected for calls.",
+            style = MaterialTheme.typography.bodySmall,
+            color = c.textDim,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp),
+        )
     }
 }
 

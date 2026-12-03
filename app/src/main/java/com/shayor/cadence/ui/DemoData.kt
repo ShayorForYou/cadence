@@ -13,6 +13,7 @@ import com.shayor.cadence.data.oneplus.Level
 import com.shayor.cadence.data.oneplus.NoiseMode
 import com.shayor.cadence.data.oneplus.OnePlusState
 import com.shayor.cadence.data.oneplus.Pod
+import com.shayor.cadence.data.oneplus.BudsLink
 
 /** Sample state for debug builds, so the full design can be reviewed without real earbuds. */
 internal object DemoData {
@@ -27,6 +28,10 @@ internal object DemoData {
         battery = mapOf(Pod.Left to Level(84, false), Pod.Right to Level(79, false), Pod.Case to Level(56, true)),
         wear = mapOf(Pod.Left to 0x07, Pod.Right to 0x07),
         noise = NoiseMode.Adaptive,
+        links = listOf(
+            BudsLink("00:11:22:33:44:10", "Pixel 9", 0x09, here = true),
+            BudsLink("00:11:22:33:44:11", "MacBook Air", 0x18, here = false),
+        ),
         noiseCycle = setOf(NoiseMode.Cancelling, NoiseMode.Transparency, NoiseMode.Off),
         eq = EqPreset.Balanced,
         bass = BassWave(-5, 5, 2),

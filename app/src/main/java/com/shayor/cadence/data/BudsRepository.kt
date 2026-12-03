@@ -157,6 +157,22 @@ class BudsRepository(context: Context) {
         return accepted
     }
 
+    /**
+     * Connects or drops only the media (A2DP) link, leaving calls and the earbuds' control link up.
+     * With dual connection this moves the music between this phone and the earbuds' other device
+     * without disconnecting. Same caveat as [setConnected]: false means Android refused.
+     */
+    fun setMediaConnected(address: String, connect: Boolean): Boolean {
+        val device = runCatching { adapter?.getRemoteDevice(address) }.getOrNull() ?: return false
+        val proxy = proxies[BluetoothProfile.A2DP] ?: return false
+        val ok = runCatching {
+            proxy.javaClass.getMethod(if (connect) "connect" else "disconnect", BluetoothDevice::class.java)
+                .invoke(proxy, device) as? Boolean
+        }.getOrNull() == true
+        if (ok) refresh()
+        return ok
+    }
+
     fun bond(device: BluetoothDevice): Boolean = runCatching {
         if (device.bondState == BluetoothDevice.BOND_BONDED) {
             refresh()
@@ -195,7 +211,8 @@ class BudsRepository(context: Context) {
         // Match on the buds' own advertised name so a renamed alias still works.
         val remoteName = runCatching { device.name }.getOrNull().orEmpty()
         val onePlus = onePlusBuds4.containsMatchIn(remoteName) || onePlusBuds4.containsMatchIn(name)
-        return AudioDevice(device.address, name, kindOf(name, cls?.deviceClass), link, battery, onePlus)
+        val media = runCatching { proxies[BluetoothProfile.A2DP]?.getConnectionState(device) }.getOrNull() == BluetoothProfile.STATE_CONNECTED
+        return AudioDevice(device.address, name, kindOf(name, cls?.deviceClass), link, battery, onePlus, media)
     }
 
     fun remoteDevice(address: String): BluetoothDevice? =

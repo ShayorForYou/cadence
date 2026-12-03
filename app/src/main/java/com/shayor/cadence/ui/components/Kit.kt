@@ -412,18 +412,23 @@ fun ChoiceRow(
     caption: String? = null,
     trailing: (@Composable () -> Unit)? = null,
     icon: ImageVector? = null,
+    /** Working on it: a small spinner takes the check bubble's place. */
+    busy: Boolean = false,
+    enabled: Boolean = true,
 ) {
     val c = Cadence.colors
     val on = animateFloatAsState(if (selected) 1f else 0f, tween(250), label = "choice")
+    val dim by animateFloatAsState(if (enabled || busy) 1f else 0.45f, tween(200), label = "choice-dim")
     val soft = c.accentSoft
     val source = remember { MutableInteractionSource() }
     Row(
         Modifier
             .fillMaxWidth()
+            .graphicsLayer { alpha = dim }
             .pressScale(source)
             .clip(RoundedCornerShape(18.dp))
-            .drawBehind { drawRect(soft, alpha = on.value) }
-            .selectable(selected, interactionSource = source, indication = ripple(), role = Role.RadioButton, onClick = onClick)
+            .drawBehind { drawRect(soft, alpha = if (busy) 0.5f else on.value) }
+            .selectable(selected, enabled = enabled && !busy, interactionSource = source, indication = ripple(), role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = if (icon != null) 12.dp else 16.dp, vertical = if (icon != null) 12.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -446,7 +451,20 @@ fun ChoiceRow(
             Spacer(Modifier.width(12.dp))
         }
         Spacer(Modifier.width(8.dp))
-        CheckBubble(on.value)
+        Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+            androidx.compose.animation.Crossfade(busy, animationSpec = tween(200), label = "choice-busy") { working ->
+                if (working) {
+                    androidx.compose.material3.CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        color = c.accent,
+                        trackColor = c.accent.copy(alpha = 0.18f),
+                        strokeWidth = 2.5.dp,
+                    )
+                } else {
+                    CheckBubble(on.value)
+                }
+            }
+        }
     }
 }
 

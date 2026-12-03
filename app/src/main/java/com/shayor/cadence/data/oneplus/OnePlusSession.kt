@@ -63,6 +63,8 @@ data class OnePlusState(
     val firmware: String? = null,
     /** Volume of the earbuds' own alert sounds (connected, low battery…), 1..10; null if unknown. */
     val promptVolume: Int? = null,
+    /** Devices the earbuds are connected to (two with dual connection); null until read. */
+    val links: List<BudsLink>? = null,
     /** True once the first full read is in (or after a short grace period), so screens stop shimmering. */
     val synced: Boolean = false,
 ) {
@@ -304,6 +306,9 @@ class OnePlusSession(private val scope: CoroutineScope) {
         readBack(C_TOUCH)
     }
 
+    /** Re-reads which devices the earbuds are connected to. */
+    fun refreshLinks() = send(OnePlusProtocol.C_DEVICES, T_REQUEST)
+
     /** Rings one bud. There is no stop command; the tone ends on its own after a few seconds. */
     fun ring(pod: Pod) = send(OnePlusProtocol.S_FIND, T_SET, bytes(0x01, pod.id))
 
@@ -423,6 +428,7 @@ class OnePlusSession(private val scope: CoroutineScope) {
         send(C_MISC, T_REQUEST, bytes(ids.size, *ids.toIntArray()))
         send(C_TOUCH, T_REQUEST)
         send(C_FIRMWARE, T_REQUEST)
+        refreshLinks()
     }
 
     private fun markSyncedIfComplete() {
@@ -472,6 +478,8 @@ class OnePlusSession(private val scope: CoroutineScope) {
                     C_MISC -> mergeSwitches(OnePlusProtocol.parseMisc(p, 1))
                     C_TOUCH -> OnePlusProtocol.parseTouch(p, 1).takeIf { it.isNotEmpty() }
                         ?.let { t -> _state.update { it.copy(touch = t) } }
+                    OnePlusProtocol.C_DEVICES -> OnePlusProtocol.parseDevices(p, 1)
+                        ?.let { l -> _state.update { it.copy(links = l) } }
                     C_FIRMWARE -> OnePlusProtocol.parseFirmware(p, 1)
                         ?.let { v -> _state.update { it.copy(firmware = v) } }
                 }
@@ -516,6 +524,9 @@ class OnePlusSession(private val scope: CoroutineScope) {
                         .let { w -> if (w.isNotEmpty()) _state.update { it.copy(wear = it.wear + w) } }
                     OnePlusProtocol.TOPIC_ANC -> OnePlusProtocol.parseAnc(p, 1)
                         ?.let { m -> _state.update { it.copy(noise = m) } }
+                    // A device joined or left (pushed for both; state byte tells which).
+                    OnePlusProtocol.TOPIC_DEVICES -> OnePlusProtocol.parseDevices(p, 1)
+                        ?.let { l -> _state.update { it.copy(links = l) } }
                     // Game mode, announced once the buds have actually switched: `[0x05][0|1]`.
                     OnePlusProtocol.TOPIC_GAME -> p.getOrNull(1)?.let { v ->
                         settling.remove(Feature.GameMode)

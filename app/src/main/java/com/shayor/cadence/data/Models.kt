@@ -18,6 +18,8 @@ data class AudioDevice(
     val battery: Int?,
     /** OnePlus Buds 4: speaks the vendor control protocol (per-bud battery, ANC, EQ, find). */
     val onePlus: Boolean = false,
+    /** This phone's media (A2DP) link to it is up, i.e. music from this phone plays there. */
+    val media: Boolean = true,
 )
 
 enum class BtStatus { Unsupported, NeedsPermission, Off, Ready }

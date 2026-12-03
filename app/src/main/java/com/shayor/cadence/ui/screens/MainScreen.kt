@@ -85,6 +85,7 @@ import com.shayor.cadence.data.LinkState
 import com.shayor.cadence.data.oneplus.ControlLink
 import com.shayor.cadence.data.oneplus.OnePlusState
 import com.shayor.cadence.ui.CadenceViewModel
+import com.shayor.cadence.ui.components.NoticeCard
 import com.shayor.cadence.ui.components.CadenceButton
 import com.shayor.cadence.ui.components.EmptyArt
 import com.shayor.cadence.ui.components.EmptyState
@@ -166,21 +167,22 @@ fun MainScreen(vm: CadenceViewModel, onPair: () -> Unit, onOpenSettings: () -> U
                     .background(Brush.verticalGradient(listOf(c.background, c.background.copy(alpha = 0f)))),
             )
 
-            AnimatedVisibility(
-                visible = notice != null,
-                enter = fadeIn() + slideInVertically { it / 2 },
-                exit = fadeOut() + slideOutVertically { it / 2 },
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp, start = 24.dp, end = 24.dp),
-            ) {
-                Text(
-                    notice.orEmpty(),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = c.background,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(c.text.copy(alpha = 0.92f))
-                        .padding(horizontal = 18.dp, vertical = 12.dp),
-                )
+            // Notices float just above the nav bar; a new one replaces the last in place.
+            AnimatedContent(
+                targetState = notice,
+                transitionSpec = {
+                    (
+                        fadeIn(tween(220)) +
+                            slideInVertically(androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 420f)) { it / 2 } +
+                            androidx.compose.animation.scaleIn(initialScale = 0.94f)
+                        ) togetherWith (fadeOut(tween(140)) + androidx.compose.animation.scaleOut(targetScale = 0.96f)) using
+                        androidx.compose.animation.SizeTransform(clip = false)
+                },
+                contentAlignment = Alignment.BottomCenter,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(start = 20.dp, end = 20.dp, bottom = 14.dp),
+                label = "notice",
+            ) { n ->
+                if (n != null) NoticeCard(n, onDismiss = vm::dismissNotice) else Box(Modifier)
             }
         }
     }

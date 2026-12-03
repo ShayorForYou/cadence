@@ -10,11 +10,13 @@ import com.shayor.cadence.data.AudioDevice
 import com.shayor.cadence.data.BtStatus
 import com.shayor.cadence.data.BudsRepository
 import com.shayor.cadence.data.DeviceScanner
+import com.shayor.cadence.data.oneplus.BudsLink
 import com.shayor.cadence.data.NowPlaying
 import com.shayor.cadence.data.SoundCheck
 import com.shayor.cadence.data.Track
 import com.shayor.cadence.data.NearbyDevice
 import com.shayor.cadence.data.LinkState
+import com.shayor.cadence.data.MediaHandoff
 import androidx.compose.ui.graphics.toArgb
 import com.shayor.cadence.data.oneplus.EqPreset
 import com.shayor.cadence.ui.theme.Accents
@@ -38,6 +40,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
 
 class CadenceViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -84,7 +88,7 @@ class CadenceViewModel(app: Application) : AndroidViewModel(app) {
         val list = _savedEqs.value.filterNot { it.name.equals(clean, ignoreCase = true) } + SavedEq(clean, gains)
         _savedEqs.value = list
         prefs.edit().putString(KEY_SAVED_EQ, SavedEq.encode(list)).apply()
-        notify("Saved \u201c$clean\u201d")
+        notify("Saved \u201c$clean\u201d", Notice.Tone.Done)
     }
 
     fun deleteSavedEq(eq: SavedEq) {
@@ -108,8 +112,11 @@ class CadenceViewModel(app: Application) : AndroidViewModel(app) {
 
     val status: StateFlow<BtStatus> = combine(repo.status, demo) { s, d -> if (d) BtStatus.Ready else s }
         .stateIn(viewModelScope, SharingStarted.Eagerly, repo.status.value)
-    val devices: StateFlow<List<AudioDevice>> = combine(repo.devices, demo) { list, d -> if (d) DemoData.devices else list }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, repo.devices.value)
+    /** Demo only: whether the sample earbuds play this phone's music (switching is simulated). */
+    private val demoMedia = MutableStateFlow(true)
+    val devices: StateFlow<List<AudioDevice>> = combine(repo.devices, demo, demoMedia) { list, d, media ->
+        if (d) DemoData.devices.mapIndexed { i, it -> if (i == 0) it.copy(media = media) else it } else list
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, repo.devices.value)
 
     private val chosen = MutableStateFlow<String?>(null)
 
@@ -146,8 +153,8 @@ class CadenceViewModel(app: Application) : AndroidViewModel(app) {
     val playing: StateFlow<Boolean> = audio.playing
     val finding: StateFlow<Boolean> = audio.finding
 
-    private val _notice = MutableStateFlow<String?>(null)
-    val notice: StateFlow<String?> = _notice.asStateFlow()
+    private val _notice = MutableStateFlow<Notice?>(null)
+    val notice: StateFlow<Notice?> = _notice.asStateFlow()
     private var noticeJob: Job? = null
 
     private val onePlus = OnePlusSession(viewModelScope)
@@ -279,14 +286,159 @@ class CadenceViewModel(app: Application) : AndroidViewModel(app) {
     /** False means Android wants the user to finish in Bluetooth settings. */
     fun connect(device: AudioDevice): Boolean =
         repo.setConnected(device.address, connect = true)
-            .also { if (!it) notify("Tap your earbuds in Bluetooth settings to connect") }
+            .also { if (!it) notify("Couldn't connect from here", Notice.Tone.Problem, "Tap your earbuds in Bluetooth settings") }
 
     fun disconnect(device: AudioDevice): Boolean =
         repo.setConnected(device.address, connect = false)
-            .also { if (!it) notify("Disconnect from Bluetooth settings") }
+            .also { if (!it) notify("Couldn't disconnect from here", Notice.Tone.Problem, "Use Bluetooth settings instead") }
+
+    // --- Dual connection switching ---
+    // The earbuds have no "switch source" command (HeyMelody only lists the devices), but they play
+    // whichever connected device streams to them. So switching away drops only this phone's media
+    // link (calls and Cadence's controls stay connected), and switching back restores it.
+
+    private var switchJob: Job? = null
+
+    private val _switchingTo = MutableStateFlow<String?>(null)
+    /** Address of the device a switch is moving the music to, while it runs; else null. */
+    val switchingTo: StateFlow<String?> = _switchingTo.asStateFlow()
+    /** Runs for a few seconds after switching away, pausing anything that resumes on this phone. */
+    private var quietJob: Job? = null
+
+    /**
+     * Something is playing media on this phone, even muted or on the speaker. Media sessions are the
+     * truth when Cadence can see them; otherwise Android's live "music active" flag.
+     */
+    private fun phonePlaying(): Boolean = nowPlaying.anyPlaying() ?: audio.musicActiveNow()
+
+    /** Like [phonePlaying], but also counts players without a media session (games, some videos). */
+    private fun anythingPlaying(): Boolean = phonePlaying() || audio.musicActiveNow()
+
+    private fun pauseEverything() {
+        if (!nowPlaying.pauseAll() && !nowPlaying.pause()) audio.mediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
+    }
+
+    /** Moves the music to the earbuds' other device; both stay connected. */
+    fun switchTo(link: BudsLink) {
+        if (switchJob?.isActive == true) return
+        if (demo.value) return demoSwitch(link.address, here = false, "Switched to ${link.name}")
+        val buds = selected.value ?: return
+        _switchingTo.value = link.address
+        switchJob = viewModelScope.launch {
+          try {
+            if (phonePlaying()) {
+                pauseEverything()
+                // Let the player really stop first, or its last moment comes out of the phone's speaker.
+                withTimeoutOrNull(2_500) { while (anythingPlaying()) delay(100) }
+                delay(300)
+            }
+            if (!repo.setMediaConnected(buds.address, connect = false)) {
+                notify("Couldn't switch", Notice.Tone.Problem, "Paused here instead")
+                return@launch
+            }
+            MediaHandoff.markAway(getApplication(), buds.address)
+            withTimeoutOrNull(3_000) { devices.first { list -> list.any { it.address == buds.address && !it.media } } }
+            notify("Switched to ${link.name}", Notice.Tone.Done)
+            onePlus.refreshLinks()
+            // Some players resume by themselves when the media link drops (the call link stays up and
+            // looks like a headset to them); keep this phone quiet while the switch settles.
+            quietJob?.cancel()
+            quietJob = viewModelScope.launch {
+                repeat(QUIET_CHECKS) {
+                    delay(QUIET_STEP_MS)
+                    if (phonePlaying()) pauseEverything()
+                }
+            }
+          } finally {
+            _switchingTo.value = null
+          }
+        }
+    }
+
+    /**
+     * Brings the music back to this phone and resumes what was playing. The earbuds keep whichever
+     * stream started first, so if the other device is still playing it has to be paused there.
+     */
+    fun switchHere() {
+        if (switchJob?.isActive == true) return
+        val links = onePlusState.value.links
+        if (demo.value) return demoSwitch(links?.firstOrNull { it.here }?.address, here = true, "Switched to this phone")
+        val buds = selected.value ?: return
+        val other = links?.firstOrNull { !it.here && it.connected }?.name
+        quietJob?.cancel()
+        _switchingTo.value = links?.firstOrNull { it.here }?.address ?: buds.address
+        switchJob = viewModelScope.launch {
+          try {
+            if (!buds.media) {
+                if (!repo.setMediaConnected(buds.address, connect = true)) {
+                    notify("Couldn't switch", Notice.Tone.Problem, "Try again in a moment")
+                    return@launch
+                }
+                // Resume only once Android routes media to the earbuds, or the speaker would play it.
+                withTimeoutOrNull(6_000) {
+                    devices.first { list -> list.any { it.address == buds.address && it.media } }
+                    while (!audio.hasA2dpOutput()) delay(100)
+                }
+                delay(300)
+            }
+            MediaHandoff.clear(getApplication())
+            if (!phonePlaying() && !nowPlaying.play()) audio.mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+            notify("Switched to this phone", Notice.Tone.Done, other?.let { "If $it is still playing, pause it there" })
+            onePlus.refreshLinks()
+          } finally {
+            _switchingTo.value = null
+          }
+        }
+    }
+
+    /** Demo only: shows a switch (spinner, then the notice) without touching Bluetooth. */
+    private fun demoSwitch(to: String?, here: Boolean, done: String) {
+        _switchingTo.value = to
+        switchJob = viewModelScope.launch {
+            try {
+                delay(1_200)
+                demoMedia.value = here
+                notify(done, Notice.Tone.Done)
+            } finally {
+                _switchingTo.value = null
+            }
+        }
+    }
+
+    /** Puts this phone's media link back if it was switched away, without playing anything. */
+    private fun restoreMedia(why: Pair<String, String>?) {
+        if (demo.value) return
+        val buds = selected.value ?: return
+        if (buds.media || buds.link != LinkState.Connected) return
+        if (!repo.setMediaConnected(buds.address, connect = true)) return
+        MediaHandoff.clear(getApplication())
+        if (why != null) notify(why.first, Notice.Tone.Info, why.second)
+    }
+
+    init {
+        // Safety nets, so this phone is never left without its media link (its music would then come
+        // out of the speaker): the other device left, or something started playing on this phone.
+        viewModelScope.launch {
+            combine(selected, onePlusState, audio.changes) { buds, op, _ -> buds to op.links }
+                .collect { (buds, links) ->
+                    if (demo.value || buds == null || buds.media || buds.link != LinkState.Connected) return@collect
+                    if (switchJob?.isActive == true || quietJob?.isActive == true) return@collect
+                    when {
+                        links != null && links.none { !it.here && it.connected } -> restoreMedia("Music is back on this phone" to "Your other device disconnected")
+                        anythingPlaying() -> restoreMedia("Switched back to this phone" to "Something started playing here")
+                    }
+                }
+        }
+    }
 
     // Straight to the playing app when Cadence can see it; a media key otherwise.
-    fun togglePlay() { if (!nowPlaying.togglePlay()) audio.mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) }
+    fun togglePlay() {
+        // Switched to the other device: bring the music back first, then play (switchHere resumes),
+        // so nothing starts on this phone's speaker.
+        val buds = selected.value
+        if (buds != null && buds.link == LinkState.Connected && !buds.media && !phonePlaying()) return switchHere()
+        if (!nowPlaying.togglePlay()) audio.mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+    }
     fun next() { if (!nowPlaying.next()) audio.mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT) }
     fun previous() { if (!nowPlaying.previous()) audio.mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS) }
     fun setVolume(level: Int) = audio.setVolume(level)
@@ -302,32 +454,49 @@ class CadenceViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onPaired(device: BluetoothDevice) {
         chosen.value = device.address
-        notify(if (repo.bond(device)) "Pairing…" else "Couldn't start pairing")
+        if (repo.bond(device)) notify("Pairing…") else notify("Couldn't start pairing", Notice.Tone.Problem)
     }
 
-    fun notify(message: String) {
+    fun notify(message: String, tone: Notice.Tone = Notice.Tone.Info, detail: String? = null) {
         noticeJob?.cancel()
-        _notice.value = message
+        val notice = Notice(message, tone, detail)
+        _notice.value = notice
         noticeJob = viewModelScope.launch {
-            delay(3_200)
-            _notice.value = null
+            delay(notice.durationMs)
+            if (_notice.value === notice) _notice.value = null
         }
+    }
+
+    fun dismissNotice() {
+        noticeJob?.cancel()
+        _notice.value = null
     }
 
     private companion object {
         const val KEY_MODE = "theme_mode"
         const val KEY_ACCENT = "accent"
         const val KEY_SAVED_EQ = "saved_eq"
+        const val QUIET_CHECKS = 20
+        const val QUIET_STEP_MS = 400L
         const val KEY_ALERT_VOLUME = "alert_volume"
     }
 
     override fun onCleared() {
+        restoreMedia(null)
         onePlus.stop()
         scanner.stop()
         nowPlaying.stop()
         audio.stop()
         repo.stop()
     }
+}
+
+/** A short message shown over the app: what happened, and optionally a quieter line of detail. */
+data class Notice(val text: String, val tone: Tone, val detail: String? = null) {
+    enum class Tone { Done, Info, Problem }
+
+    /** How long it stays up; a second line gets more time to read. */
+    val durationMs: Long get() = if (detail != null) 4_800 else 3_200
 }
 
 /** A named EQ curve kept on the phone. */

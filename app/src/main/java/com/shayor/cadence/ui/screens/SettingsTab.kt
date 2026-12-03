@@ -106,7 +106,7 @@ fun ColumnScope.SettingsTab(
     val rename = rememberRenamer { renamed, message ->
         vm.refresh()
         when {
-            renamed -> vm.notify("Renamed")
+            renamed -> vm.notify("Renamed", com.shayor.cadence.ui.Notice.Tone.Done)
             message != null -> vm.notify(message)
         }
     }

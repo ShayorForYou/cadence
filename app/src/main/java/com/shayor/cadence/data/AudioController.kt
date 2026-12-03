@@ -34,6 +34,10 @@ class AudioController(context: Context) {
     private val _playing = MutableStateFlow(audio.isMusicActive)
     val playing: StateFlow<Boolean> = _playing.asStateFlow()
 
+    /** Ticks on every change to any app's playback, including muted or speaker-only players. */
+    private val _changes = MutableStateFlow(0)
+    val changes: StateFlow<Int> = _changes.asStateFlow()
+
     private val _finding = MutableStateFlow(false)
     val finding: StateFlow<Boolean> = _finding.asStateFlow()
 
@@ -44,12 +48,14 @@ class AudioController(context: Context) {
     }
 
     private val syncPlaying = Runnable { _playing.value = audio.isMusicActive }
+    /** isMusicActive lags a pause by up to a few seconds (the player drains), so re-read until it settles. */
+    private val resyncDelays = longArrayOf(150, 600, 1_500, 3_000)
 
     private val playbackCallback = object : AudioManager.AudioPlaybackCallback() {
         override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>?) {
-            // isMusicActive settles a beat after the callback; re-read once it has.
             main.removeCallbacks(syncPlaying)
-            main.postDelayed(syncPlaying, 150)
+            resyncDelays.forEach { main.postDelayed(syncPlaying, it) }
+            _changes.value++
         }
     }
 
@@ -70,6 +76,14 @@ class AudioController(context: Context) {
         _volume.value = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
         _playing.value = audio.isMusicActive
     }
+
+    /** Read straight from Android, for decisions that can't use the settling [playing] value. */
+    fun musicActiveNow(): Boolean = audio.isMusicActive
+
+    /** Android has the earbuds' media output in place, so media will play there, not the speaker. */
+    fun hasA2dpOutput(): Boolean = runCatching {
+        audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
+    }.getOrDefault(false)
 
     fun setVolume(level: Int) {
         val clamped = level.coerceIn(0, maxVolume)

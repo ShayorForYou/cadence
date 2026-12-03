@@ -19,10 +19,30 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Exists only so Android lets Cadence see which song or video is playing (Notification access
- * is the system's gate for media sessions). Cadence never reads notifications.
+ * Exists so Android lets Cadence see which song or video is playing (Notification access is the
+ * system's gate for media sessions). Cadence never reads notifications. Because Android keeps it
+ * bound, it also hosts [MediaHandoff.Guard], which puts the earbuds' media link back if this phone
+ * starts playing after a switch to their other device, even with Cadence closed.
  */
-class MediaAccessService : NotificationListenerService()
+class MediaAccessService : NotificationListenerService() {
+    private var guard: MediaHandoff.Guard? = null
+
+    override fun onListenerConnected() {
+        guard?.stop()
+        guard = MediaHandoff.Guard(this, ComponentName(this, MediaAccessService::class.java)).also { it.start() }
+    }
+
+    override fun onListenerDisconnected() {
+        guard?.stop()
+        guard = null
+    }
+
+    override fun onDestroy() {
+        guard?.stop()
+        guard = null
+        super.onDestroy()
+    }
+}
 
 data class Track(
     val title: String,
@@ -137,6 +157,22 @@ class NowPlaying(context: Context) {
         if (c.playbackState?.state == PlaybackState.STATE_PLAYING) c.transportControls.pause() else c.transportControls.play()
         true
     } ?: false
+
+    private fun allSessions(): List<MediaController>? =
+        if (!hasAccess()) null else runCatching { sessions?.getActiveSessions(listener) }.getOrNull()
+
+    /** Whether any app's media session is playing; null without notification access. */
+    fun anyPlaying(): Boolean? = allSessions()?.any { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+
+    /** Pauses every playing session (not just the one shown); false without notification access. */
+    fun pauseAll(): Boolean {
+        val all = allSessions() ?: return false
+        all.filter { it.playbackState?.state == PlaybackState.STATE_PLAYING }.forEach { it.transportControls.pause() }
+        return true
+    }
+
+    fun play(): Boolean = controller?.let { it.transportControls.play(); true } ?: false
+    fun pause(): Boolean = controller?.let { it.transportControls.pause(); true } ?: false
 
     fun next(): Boolean = controller?.let { it.transportControls.skipToNext(); true } ?: false
     fun previous(): Boolean = controller?.let { it.transportControls.skipToPrevious(); true } ?: false

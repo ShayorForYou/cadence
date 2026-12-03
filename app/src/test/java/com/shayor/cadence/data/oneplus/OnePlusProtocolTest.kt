@@ -162,4 +162,31 @@ class OnePlusProtocolTest {
         assertEquals(1, frames.size)
         assertEquals(0x0F, frames[0].cmd)
     }
+
+    @Test fun parsesConnectedDevices() {
+        // Layout of a Buds 4 reply to 0x12 (status stripped): a Mac, then the phone this link runs over.
+        val mac = "MacBook Air".toByteArray()
+        val phone = "Phone".toByteArray()
+        val body = bytes(0x00, 0x02, 0x07, 0x42, 0x6c, 0x84, 0x58, 0x9c, 0x18, 0x02, 0x00, mac.size) + mac +
+            bytes(0x27, 0x88, 0x49, 0x06, 0x83, 0x9c, 0x09, 0x02, 0x01, phone.size) + phone
+        val list = OnePlusProtocol.parseDevices(body, 1)!!
+        assertEquals(2, list.size)
+        assertEquals(BudsLink("9C:58:84:6C:42:07", "MacBook Air", 0x18, here = false), list[0])
+        assertEquals(BudsLink("9C:83:06:49:88:27", "Phone", 0x09, here = true), list[1])
+        assertEquals(true, list[0].computer)
+        assertEquals(true, list[0].connected)
+        assertEquals(false, list[1].computer)
+    }
+
+    @Test fun rememberedDeviceIsNotConnected() {
+        // The same Mac after it disconnected: state byte 00, still listed.
+        val mac = "MacBook Air".toByteArray()
+        val body = bytes(0x01, 0x07, 0x42, 0x6c, 0x84, 0x58, 0x9c, 0x18, 0x00, 0x00, mac.size) + mac
+        assertEquals(listOf(BudsLink("9C:58:84:6C:42:07", "MacBook Air", 0x18, here = false, connected = false)), OnePlusProtocol.parseDevices(body, 0))
+    }
+
+    @Test fun truncatedDeviceListKeepsWholeEntries() {
+        val body = bytes(0x02, 0x27, 0x88, 0x49, 0x06, 0x83, 0x9c, 0x09, 0x02, 0x01, 0x02, 0x41, 0x42, 0x01, 0x02)
+        assertEquals(listOf(BudsLink("9C:83:06:49:88:27", "AB", 0x09, here = true)), OnePlusProtocol.parseDevices(body, 0))
+    }
 }
