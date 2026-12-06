@@ -73,6 +73,26 @@ data class CadenceColors(
     val accentSoft: Color,
     val onAccent: Color,
     val dark: Boolean,
+    /** Glass cards: translucent, so the backdrop's tint shows through. */
+    val glass: Color,
+    /** Raised glass: chosen rows, tonal buttons, icon chips. */
+    val glassStrong: Color,
+    /** Glass that floats over content (tab bar, notices). Nearly opaque, as there's no live blur. */
+    val glassFloat: Color,
+    /** The sliding lens in segmented controls and the tab bar. */
+    val lens: Color,
+    /** The light edge of glass, bright where light hits and faint on the far side. */
+    val rim: Color,
+    val rimLow: Color,
+    /** Soft corner sheen on glass. */
+    val sheen: Color,
+    /** Inset tracks under segmented controls and meters. */
+    val well: Color,
+    val hairline: Color,
+    val shadow: Color,
+    /** The backdrop's two soft glows, tinted from the accent. */
+    val glow1: Color,
+    val glow2: Color,
 )
 
 enum class ThemeMode(val title: String) { Light("Light"), Dark("Dark"), Auto("Auto") }
@@ -92,7 +112,7 @@ object Accents {
     val Default = presets.first().color
 }
 
-private fun hsl(h: Float, s: Float, l: Float) = Color(ColorUtils.HSLToColor(floatArrayOf(h, s.coerceIn(0f, 1f), l.coerceIn(0f, 1f))))
+private fun hsl(h: Float, s: Float, l: Float) = Color(ColorUtils.HSLToColor(floatArrayOf(((h % 360f) + 360f) % 360f, s.coerceIn(0f, 1f), l.coerceIn(0f, 1f))))
 
 /**
  * The palette for one accent. Backgrounds, surfaces and text are fixed neutrals, so the app
@@ -105,24 +125,38 @@ fun buildColors(accent: Color, dark: Boolean): CadenceColors {
     val h = out[0]
     // Greys stay grey; muted picks get enough colour to read as an accent.
     val s = if (out[1] < 0.08f) out[1] else out[1].coerceIn(0.32f, 0.75f)
+    // Greys keep a grey backdrop; any other accent tints it, softly.
+    val gs = if (s < 0.08f) s else 1f
     return if (dark) {
         val a = hsl(h, s, 0.68f)
-        val surface = Color(0xFF1A1B1F)
+        val surface = Color(0xFF1D2023)
         CadenceColors(
-            background = Color(0xFF111215),
+            background = hsl(h, 0.07f * gs, 0.085f),
             surface = surface,
-            muted = Color(0xFF27292E),
+            muted = Color(0xFF2C3034),
             text = Color(0xFFECEDEF),
             textDim = Color(0xFF9A9DA4),
             accent = a,
             accentSoft = androidx.compose.ui.graphics.lerp(surface, a, 0.16f),
             onAccent = hsl(h, s * 0.5f, 0.10f),
             dark = true,
+            glass = Color(0xCC1F2225),
+            glassStrong = Color.White.copy(alpha = 0.07f),
+            glassFloat = Color(0xFF1F2225),
+            lens = Color.White.copy(alpha = 0.11f),
+            rim = Color.White.copy(alpha = 0.11f),
+            rimLow = Color.White.copy(alpha = 0.03f),
+            sheen = Color.White.copy(alpha = 0.035f),
+            well = Color.Black.copy(alpha = 0.20f),
+            hairline = Color.White.copy(alpha = 0.07f),
+            shadow = Color.Black.copy(alpha = 0.25f),
+            glow1 = hsl(h, 0.28f * gs, 0.26f).copy(alpha = 0.32f),
+            glow2 = hsl(h + 35f, 0.28f * gs, 0.22f).copy(alpha = 0.24f),
         )
     } else {
         val a = hsl(h, s, 0.42f)
         CadenceColors(
-            background = Color(0xFFF4F4F2),
+            background = hsl(h, 0.10f * gs, 0.945f),
             surface = Color(0xFFFFFFFF),
             muted = Color(0xFFE8E8E5),
             text = Color(0xFF18191B),
@@ -131,6 +165,18 @@ fun buildColors(accent: Color, dark: Boolean): CadenceColors {
             accentSoft = androidx.compose.ui.graphics.lerp(Color.White, a, 0.13f),
             onAccent = Color.White,
             dark = false,
+            glass = Color.White.copy(alpha = 0.78f),
+            glassStrong = Color.White.copy(alpha = 0.95f),
+            glassFloat = Color.White,
+            lens = Color.White,
+            rim = Color.White.copy(alpha = 0.95f),
+            rimLow = Color.White.copy(alpha = 0.40f),
+            sheen = Color.White.copy(alpha = 0.50f),
+            well = hsl(h, 0.3f * gs, 0.15f).copy(alpha = 0.06f),
+            hairline = Color(0xFF18191B).copy(alpha = 0.07f),
+            shadow = hsl(h, 0.3f * gs, 0.22f).copy(alpha = 0.10f),
+            glow1 = hsl(h, 0.36f * gs, 0.82f).copy(alpha = 0.55f),
+            glow2 = hsl(h + 35f, 0.30f * gs, 0.87f).copy(alpha = 0.45f),
         )
     }
 }

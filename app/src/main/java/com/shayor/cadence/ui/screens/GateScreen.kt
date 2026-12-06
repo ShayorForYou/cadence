@@ -32,10 +32,10 @@ import com.shayor.cadence.ui.theme.Cadence
 fun GateScreen(title: String, body: String, action: String?, onAction: () -> Unit, quiet: Boolean = false) {
     val c = Cadence.colors
     CompositionLocalProvider(LocalReveal provides remember { RevealOrder() }) {
+        com.shayor.cadence.ui.components.GlassBackdrop()
         Column(
             Modifier
                 .fillMaxSize()
-                .background(c.background)
                 .systemBarsPadding()
                 .padding(horizontal = 28.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,

@@ -453,8 +453,10 @@ class OnePlusSession(private val scope: CoroutineScope) {
             T_REPLY -> {
                 if (p.isEmpty() || p[0].toInt() != 0) return // non-zero status: refused
                 when (f.cmd) {
+                    // The earbuds only report the case while a bud is in it, so a reply without it
+                    // keeps the case's last known level instead of dropping it.
                     C_BATTERY -> OnePlusProtocol.parseLevels(p, 1).takeIf { it.isNotEmpty() }
-                        ?.let { b -> _state.update { it.copy(battery = b) } }
+                        ?.let { b -> _state.update { s -> s.copy(battery = s.battery.filterKeys { it == Pod.Case } + b) } }
                     C_WEAR -> OnePlusProtocol.parseWear(p, 1).takeIf { it.isNotEmpty() }
                         ?.let { w -> _state.update { it.copy(wear = w) } }
                     C_ANC -> OnePlusProtocol.parseAnc(p, 1)?.let { m -> _state.update { it.copy(noise = m) } }

@@ -100,6 +100,8 @@ fun EqEditor(
     max: Int,
     onChange: (List<Int>) -> Unit,
     modifier: Modifier = Modifier,
+    /** Open ready to drag, for when the person has just asked to tune (fine-tuning a preset). */
+    startUnlocked: Boolean = false,
 ) {
     val c = Cadence.colors
     val haptics = LocalHapticFeedback.current
@@ -109,7 +111,7 @@ fun EqEditor(
     var active by remember { mutableIntStateOf(-1) }
     // Locked until Edit is tapped, so nothing on the way past the chart can reshape (and save) it.
     // Not saved: leaving the screen locks it again.
-    var editing by remember { mutableStateOf(false) }
+    var editing by remember(startUnlocked) { mutableStateOf(startUnlocked) }
     val unlocked by animateFloatAsState(if (editing) 1f else 0f, tween(260), label = "eq-lock")
     var dragging by remember { mutableStateOf(false) }
     // What the curve draws: follows `local`, instantly under a finger, with a spring otherwise

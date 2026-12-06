@@ -89,6 +89,44 @@ import com.shayor.cadence.ui.components.SectionLabel
 import com.shayor.cadence.ui.components.Segmented
 import com.shayor.cadence.ui.components.pressScale
 import com.shayor.cadence.ui.theme.Cadence
+import androidx.compose.material.icons.rounded.QuestionMark
+import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.BackHand
+import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import kotlin.math.sin
+import kotlin.math.PI
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.foundation.border
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material.icons.rounded.Bolt
+import com.shayor.cadence.ui.components.accentFill
+import com.shayor.cadence.ui.components.glassChip
 
 @Composable
 fun ColumnScope.HomeTab(
@@ -112,7 +150,7 @@ fun ColumnScope.HomeTab(
 
     when {
         device == null -> {
-            Spacer(Modifier.height(40.dp))
+            Spacer(Modifier.weight(1f))
             EmptyState(
                 art = EmptyArt.Pair,
                 title = "Let's find your earbuds",
@@ -120,9 +158,10 @@ fun ColumnScope.HomeTab(
                 action = "Add earbuds",
                 onAction = onPair,
             )
+            Spacer(Modifier.weight(1f))
         }
         device.link == LinkState.Disconnected -> {
-            Spacer(Modifier.height(40.dp))
+            Spacer(Modifier.weight(1f))
             EmptyState(
                 art = EmptyArt.Case,
                 title = "Resting in the case",
@@ -132,6 +171,7 @@ fun ColumnScope.HomeTab(
                 secondary = "Choose another device",
                 onSecondary = onChooseDevice,
             )
+            Spacer(Modifier.weight(1f))
         }
         else -> {
             if (budsLive(device, op)) {
@@ -168,20 +208,247 @@ fun ColumnScope.HomeTab(
 @Composable
 private fun BatteryPanel(op: OnePlusState, loading: Boolean) {
     val case = op.battery[Pod.Case]
-    Panel {
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            BatteryCell("Left", op.battery[Pod.Left], wearLabel(op.wear[Pod.Left]), loading, Modifier.weight(1f)) {
-                BudArt(right = false, modifier = Modifier.size(width = 58.dp, height = 92.dp), presence = presence(op.wear[Pod.Left]))
+    // The earbuds can't see the lid, and only report the case's charge while a bud is in it:
+    // with both out, the level shown is the last one they sent.
+    val caseNote = when {
+        loading -> null
+        case == null -> "Unknown"
+        !anyBudInCase(op) -> "Last checked"
+        else -> null
+    }
+    val shownCase = if (caseNote == "Last checked") case?.copy(charging = false) else case
+    Panel(padding = 18.dp) {
+        SplitDial(op, loading)
+        com.shayor.cadence.ui.components.Hairline(Modifier.padding(top = 16.dp, bottom = 14.dp))
+        CaseRow(shownCase, caseNote, loading, art = {
+            CaseArt(Modifier.size(width = 34.dp, height = 22.dp), charging = case?.charging == true, presence = if (case == null) 0.45f else 1f, level = case?.percent)
+        })
+    }
+}
+
+/** Arc colour for a level: green while charging, warm when low, else the accent. */
+@Composable
+private fun levelTone(level: Level?): Color = when {
+    level?.charging == true -> ChargeGreen
+    level != null && level.percent <= 20 -> LowWarm
+    else -> Cadence.colors.accent
+}
+
+/** One fill that sweeps in the first time (after [delayMs]) and glides between readings. */
+@Composable
+private fun rememberFill(level: Level?, delayMs: Long): Animatable<Float, androidx.compose.animation.core.AnimationVector1D> {
+    val fill = remember { Animatable(0f) }
+    LaunchedEffect(level?.percent) {
+        if (fill.value == 0f) kotlinx.coroutines.delay(delayMs)
+        fill.animateTo((level?.percent ?: 0) / 100f, spring(dampingRatio = 0.88f, stiffness = 45f))
+    }
+    return fill
+}
+
+/** A soft breathing value while charging; null otherwise, so nothing runs at rest. */
+@Composable
+private fun rememberBreath(charging: Boolean): androidx.compose.runtime.State<Float>? =
+    if (charging) {
+        rememberInfiniteTransition(label = "charge").animateFloat(
+            0.35f, 1f, infiniteRepeatable(tween(1_200, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "charge-t",
+        )
+    } else null
+
+/**
+ * The earbuds as one wide gauge split down the middle: the left earbud fills the left half and the
+ * right earbud the right, each sweeping up from the bottom to its level with a glowing bead at the
+ * tip, over faint quarter ticks. The pair sits in the arc; each number sits under its half.
+ */
+@Composable
+private fun SplitDial(op: OnePlusState, loading: Boolean) {
+    val c = Cadence.colors
+    val left = op.battery[Pod.Left]
+    val right = op.battery[Pod.Right]
+    val lf = rememberFill(left, 0)
+    val rf = rememberFill(right, 140)
+    val lTone = levelTone(left)
+    val rTone = levelTone(right)
+    val lBreath = rememberBreath(left?.charging == true)
+    val rBreath = rememberBreath(right?.charging == true)
+    val track = c.text.copy(alpha = if (c.dark) 0.08f else 0.07f)
+    val tick = c.text.copy(alpha = if (c.dark) 0.22f else 0.18f)
+    Box(Modifier.fillMaxWidth().height(150.dp)) {
+        Canvas(Modifier.matchParentSize()) {
+            val stroke = 11.dp.toPx()
+            val r = minOf(size.width / 2f - stroke, size.height - stroke / 2f - 2.dp.toPx())
+            val center = Offset(size.width / 2f, size.height - stroke / 2f)
+            val box = Rect(center, r)
+            val gap = 7f // degrees, each side of the top
+            val half = 90f - gap
+            val cap = Stroke(stroke, cap = StrokeCap.Round)
+            // Tracks.
+            drawArc(track, 180f, half, false, box.topLeft, box.size, style = cap)
+            drawArc(track, 360f, -half, false, box.topLeft, box.size, style = cap)
+            // Quarter ticks along the inside of each half.
+            for (q in 1..3) {
+                for (side in 0..1) {
+                    val deg = if (side == 0) 180f + half * q / 4f else 360f - half * q / 4f
+                    val a = Math.toRadians(deg.toDouble())
+                    val rr = r - stroke * 1.25f
+                    drawCircle(tick, 1.6.dp.toPx(), Offset(center.x + (rr * kotlin.math.cos(a)).toFloat(), center.y + (rr * kotlin.math.sin(a)).toFloat()))
+                }
             }
-            BatteryCell("Right", op.battery[Pod.Right], wearLabel(op.wear[Pod.Right]), loading, Modifier.weight(1f)) {
-                BudArt(right = true, modifier = Modifier.size(width = 58.dp, height = 92.dp), presence = presence(op.wear[Pod.Right]))
+            fun half(fill: Float, tone: Color, breath: Float?, leftSide: Boolean) {
+                if (fill <= 0f) return
+                val sweep = half * fill
+                val start = if (leftSide) 180f else 360f
+                val signed = if (leftSide) sweep else -sweep
+                drawArc(
+                    // Brighter toward the top, softer at the base: the same on both halves.
+                    Brush.verticalGradient(listOf(tone, tone.copy(alpha = 0.6f)), startY = center.y - r, endY = center.y),
+                    start, signed, false, box.topLeft, box.size, style = cap,
+                )
+                // The glowing bead at the tip.
+                val endDeg = start + signed
+                val a = Math.toRadians(endDeg.toDouble())
+                val tip = Offset(center.x + (r * kotlin.math.cos(a)).toFloat(), center.y + (r * kotlin.math.sin(a)).toFloat())
+                // A faint halo and a small soft bead: a highlight, not a glow.
+                val glow = 0.18f * (breath ?: 0.7f)
+                drawCircle(Brush.radialGradient(listOf(tone.copy(alpha = glow), Color.Transparent), center = tip, radius = stroke * 1.15f), stroke * 1.15f, tip)
+                drawCircle(Color.White.copy(alpha = 0.7f), stroke * 0.16f, tip)
             }
-            BatteryCell("Case", case, if (case == null && !loading) "Closed" else null, loading, Modifier.weight(1f)) {
-                CaseArt(Modifier.size(width = 84.dp, height = 54.dp), charging = case?.charging == true, presence = if (case == null) 0.45f else 1f, level = case?.percent)
+            half(lf.value, lTone, lBreath?.value, leftSide = true)
+            half(rf.value, rTone, rBreath?.value, leftSide = false)
+        }
+        // The pair, resting in the arc.
+        Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            BudArt(right = false, modifier = Modifier.size(width = 40.dp, height = 64.dp), presence = presence(op.wear[Pod.Left]))
+            BudArt(right = true, modifier = Modifier.size(width = 40.dp, height = 64.dp), presence = presence(op.wear[Pod.Right]))
+        }
+    }
+    Spacer(Modifier.height(10.dp))
+    Row(Modifier.fillMaxWidth()) {
+        DialReadout("Left", left, wearLabel(op.wear[Pod.Left]), loading, Alignment.Start, Modifier.weight(1f))
+        DialReadout("Right", right, wearLabel(op.wear[Pod.Right]), loading, Alignment.End, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun DialReadout(label: String, level: Level?, note: String?, loading: Boolean, align: Alignment.Horizontal, modifier: Modifier) {
+    val c = Cadence.colors
+    val low = level != null && level.percent <= 20 && !level.charging
+    Column(modifier, horizontalAlignment = align) {
+        Box(Modifier.height(32.dp), contentAlignment = Alignment.BottomStart) {
+            if (level == null && loading) {
+                Placeholder(52.dp, 22.dp)
+            } else {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    if (level?.charging == true) Icon(Icons.Rounded.Bolt, "Charging", tint = ChargeGreen, modifier = Modifier.padding(end = 2.dp, bottom = 4.dp).size(16.dp))
+                    // Counts up to the reading; only this Text recomposes while it runs.
+                    val shown by animateIntAsState(level?.percent ?: 0, tween(1_100), label = "battery")
+                    Text(if (level == null) "–" else shown.toString(), style = MaterialTheme.typography.headlineSmall.copy(fontSize = 26.sp), color = if (low) LowWarm else c.text)
+                    if (level != null) {
+                        Text("%", style = MaterialTheme.typography.bodyMedium, color = c.textDim, modifier = Modifier.padding(start = 1.dp, bottom = 4.dp))
+                    }
+                }
+            }
+        }
+        Text(label, style = MaterialTheme.typography.labelMedium, color = c.textDim, maxLines = 1)
+        Spacer(Modifier.height(6.dp))
+        StatusChip(if (level?.charging == true) "Charging" else note)
+    }
+}
+
+/**
+ * A small tinted pill for a battery's state ("In ear", "Charging", "Last checked"…), with an icon.
+ * Live states take a colour; the rest stay quiet. A new state crossfades in with a slight scale.
+ */
+@Composable
+private fun StatusChip(status: String?) {
+    val c = Cadence.colors
+    androidx.compose.animation.AnimatedContent(
+        targetState = status,
+        transitionSpec = {
+            (androidx.compose.animation.fadeIn(tween(220)) + androidx.compose.animation.scaleIn(spring(dampingRatio = 0.7f, stiffness = 500f), initialScale = 0.85f)) togetherWith
+                androidx.compose.animation.fadeOut(tween(120))
+        },
+        label = "status-chip",
+    ) { s ->
+        if (s.isNullOrEmpty()) {
+            Spacer(Modifier.height(24.dp))
+            return@AnimatedContent
+        }
+        val (icon, tone) = when (s) {
+            "In ear" -> Icons.Rounded.Hearing to c.accent
+            "Charging" -> Icons.Rounded.Bolt to ChargeGreen
+            "In case" -> Icons.Rounded.Inventory2 to c.text
+            "Out" -> Icons.Rounded.BackHand to c.text
+            "Last checked" -> Icons.Rounded.History to c.text
+            "Away" -> Icons.Rounded.LinkOff to c.textDim
+            else -> Icons.Rounded.QuestionMark to c.textDim
+        }
+        val live = tone == c.accent || tone == ChargeGreen
+        Row(
+            Modifier
+                .height(24.dp)
+                .clip(CircleShape)
+                .background(tone.copy(alpha = if (live) (if (c.dark) 0.16f else 0.13f) else (if (c.dark) 0.08f else 0.06f)))
+                .border(1.dp, tone.copy(alpha = if (live) 0.28f else 0.10f), CircleShape)
+                .padding(start = 7.dp, end = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, null, tint = if (live) tone else c.textDim, modifier = Modifier.size(13.dp))
+            Spacer(Modifier.width(5.dp))
+            Text(s, style = MaterialTheme.typography.labelMedium, color = if (live) tone else c.text.copy(alpha = 0.8f), maxLines = 1)
+        }
+    }
+}
+
+/** The case below the dial: drawing, name and state, a fine bar, and its percentage. */
+@Composable
+private fun CaseRow(level: Level?, note: String?, loading: Boolean, art: @Composable () -> Unit) {
+    val c = Cadence.colors
+    val fill = rememberFill(level, 280)
+    val tone = levelTone(level)
+    val breath = rememberBreath(level?.charging == true)
+    val track = c.text.copy(alpha = if (c.dark) 0.08f else 0.07f)
+    val charging = level?.charging == true
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(width = 44.dp, height = 36.dp), contentAlignment = Alignment.Center) { art() }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            // Name, state and number on one line, centred together; the bar beneath, aligned with the name.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Case", style = MaterialTheme.typography.titleMedium, color = c.text, maxLines = 1)
+                Spacer(Modifier.width(10.dp))
+                StatusChip(if (charging) "Charging" else note)
+                Spacer(Modifier.weight(1f))
+                if (level == null && loading) {
+                    Placeholder(40.dp, 18.dp)
+                } else {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        val shown by animateIntAsState(level?.percent ?: 0, tween(1_100), label = "case")
+                        Text(if (level == null) "–" else shown.toString(), style = MaterialTheme.typography.titleMedium, color = c.text)
+                        if (level != null) Text("%", style = MaterialTheme.typography.bodySmall, color = c.textDim, modifier = Modifier.padding(start = 1.dp, bottom = 2.dp))
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Canvas(Modifier.fillMaxWidth().height(10.dp)) {
+                val h = 6.dp.toPx()
+                val top = (size.height - h) / 2f
+                val r = androidx.compose.ui.geometry.CornerRadius(h / 2f)
+                drawRoundRect(track, Offset(0f, top), androidx.compose.ui.geometry.Size(size.width, h), r)
+                val w = size.width * fill.value
+                if (w > 0f) {
+                    drawRoundRect(Brush.horizontalGradient(listOf(tone.copy(alpha = 0.55f), tone), startX = 0f, endX = w), Offset(0f, top), androidx.compose.ui.geometry.Size(w, h), r)
+                    val tip = Offset(w - h / 2f, size.height / 2f)
+                    val glow = 0.16f * (breath?.value ?: 0.7f)
+                    drawCircle(Brush.radialGradient(listOf(tone.copy(alpha = glow), Color.Transparent), center = tip, radius = h * 1.3f), h * 1.3f, tip)
+                }
             }
         }
     }
 }
+
+/** True when at least one bud sits in the case (present, not out), so the case's level is live. */
+private fun anyBudInCase(op: OnePlusState): Boolean =
+    listOf(Pod.Left, Pod.Right).any { pod -> op.wear[pod]?.let { it and 0x04 != 0 && it and 0x01 == 0 } == true }
 
 /** Wear flags: 0x04 present, 0x01 out of case, 0x02 in ear. */
 private fun wearLabel(flags: Int?): String? = when {
@@ -200,35 +467,8 @@ private fun presence(flags: Int?): Float = when {
     else -> 1f
 }
 
-@Composable
-private fun BatteryCell(label: String, level: Level?, note: String?, loading: Boolean, modifier: Modifier = Modifier, art: @Composable () -> Unit) {
-    val c = Cadence.colors
-    Column(modifier) {
-        Box(Modifier.fillMaxWidth().height(96.dp), contentAlignment = Alignment.BottomCenter) { art() }
-        Spacer(Modifier.height(12.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, color = c.textDim)
-        Spacer(Modifier.height(4.dp))
-        Box(Modifier.height(30.dp), contentAlignment = Alignment.CenterStart) {
-            if (level == null && loading) {
-                Placeholder(52.dp, 22.dp)
-            } else {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    // Counts up to the reading; only this Text recomposes while it runs.
-                    val shown by animateIntAsState(level?.percent ?: 0, tween(700), label = "battery")
-                    Text(if (level == null) "–" else shown.toString(), style = MaterialTheme.typography.headlineSmall, color = c.text)
-                    if (level != null) {
-                        Text("%", style = MaterialTheme.typography.bodyMedium, color = c.textDim, modifier = Modifier.padding(start = 1.dp, bottom = 3.dp))
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Meter((level?.percent ?: 0) / 100f, Modifier.fillMaxWidth(), low = level != null && level.percent <= 20)
-        Spacer(Modifier.height(8.dp))
-        val sub = if (level?.charging == true) "Charging" else note.orEmpty()
-        Text(sub, style = MaterialTheme.typography.bodySmall, color = c.textDim, maxLines = 1)
-    }
-}
+private val ChargeGreen = Color(0xFF4FC27E)
+private val LowWarm = Color(0xFFD9826F)
 
 // --- Noise ----------------------------------------------------------------------------------------
 
@@ -279,6 +519,10 @@ private fun SourcePanel(vm: CadenceViewModel, device: AudioDevice, links: List<B
     val others = links.filterNot { it.here }
     val switchingTo by vm.switchingTo.collectAsStateWithLifecycle()
     Panel(padding = 8.dp) {
+        // The earbuds never report which device they're playing, and from here "nothing is playing"
+        // and "the other device is playing" look the same. So this phone stays the source by default
+        // (the other device only after a switch), and its caption says only what Android knows:
+        // whether this phone is streaming to the earbuds right now.
         links.sortedByDescending { it.here }.forEach { link ->
             val selected = if (link.here) device.media else !device.media && link == others.firstOrNull()
             val busy = switchingTo == link.address
@@ -290,7 +534,8 @@ private fun SourcePanel(vm: CadenceViewModel, device: AudioDevice, links: List<B
                 enabled = switchingTo == null,
                 caption = when {
                     busy -> "Switching…"
-                    link.here && selected -> "This phone · Music plays from here"
+                    link.here && selected && device.streaming -> "This phone · Playing"
+                    link.here && selected -> "This phone · Not playing"
                     link.here -> "This phone · Tap to switch here"
                     selected -> "Music plays from here"
                     else -> "Connected · Tap to switch"
@@ -397,17 +642,7 @@ private fun PlaybackPanel(vm: CadenceViewModel) {
         Spacer(Modifier.height(18.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.AutoMirrored.Rounded.VolumeDown, null, tint = c.textDim, modifier = Modifier.size(20.dp))
-            Slider(
-                value = volume.toFloat(),
-                onValueChange = { vm.setVolume(it.toInt()) },
-                valueRange = 0f..vm.maxVolume.toFloat().coerceAtLeast(1f),
-                modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-                colors = SliderDefaults.colors(
-                    thumbColor = c.accent,
-                    activeTrackColor = c.accent,
-                    inactiveTrackColor = c.muted,
-                ),
-            )
+            com.shayor.cadence.ui.components.CapsuleSlider(volume, vm.maxVolume, vm::setVolume, "Volume", Modifier.weight(1f).padding(horizontal = 12.dp))
             Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, tint = c.textDim, modifier = Modifier.size(20.dp))
         }
     }
@@ -422,15 +657,14 @@ private fun RoundIcon(icon: ImageVector, label: String, onClick: () -> Unit, siz
         Modifier
             .pressScale(source)
             .size(size)
-            .clip(CircleShape)
-            .background(if (filled) c.accent else c.accentSoft)
+            .then(if (filled) Modifier.accentFill(CircleShape) else Modifier.glassChip())
             .clickable(source, indication = null, role = Role.Button) {
                 haptics.performHapticFeedback(HapticFeedbackType.VirtualKey)
                 onClick()
             },
         contentAlignment = Alignment.Center,
     ) {
-        val tint = if (filled) c.onAccent else c.accent
+        val tint = if (filled) c.onAccent else c.text
         if (morph) {
             AnimatedContent(
                 targetState = icon,
@@ -476,7 +710,7 @@ private fun FindPanel(vm: CadenceViewModel, ready: Boolean) {
             }
             CadenceButton("Play", vm::runSoundCheck, filled = false, icon = Icons.Rounded.GraphicEq, enabled = check == null)
         }
-        HorizontalDivider(color = c.muted, modifier = Modifier.padding(vertical = 16.dp))
+        com.shayor.cadence.ui.components.Hairline(Modifier.padding(vertical = 16.dp))
         Text(
             if (ready) "Ring an earbud to find it. It's loud, so take it out of your ear first."
             else "Play a chime through whatever is connected.",

@@ -83,6 +83,7 @@ fun PairSheet(vm: CadenceViewModel, onDismiss: () -> Unit, onOpenSettings: () ->
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = c.surface,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
         scrimColor = Color.Black.copy(alpha = 0.32f),
         dragHandle = { SheetHandle() },
     ) {
@@ -104,11 +105,7 @@ fun PairSheet(vm: CadenceViewModel, onDismiss: () -> Unit, onOpenSettings: () ->
             }
             Spacer(Modifier.height(14.dp))
             if (scanning) {
-                LinearProgressIndicator(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(2.dp)),
-                    color = c.accent,
-                    trackColor = c.muted,
-                )
+                com.shayor.cadence.ui.components.SweepBar(Modifier.fillMaxWidth())
             } else {
                 Spacer(Modifier.height(4.dp))
             }
@@ -160,7 +157,7 @@ private fun NearbyRow(device: NearbyDevice, modifier: Modifier = Modifier, onPai
             Text(subtitle(device), style = MaterialTheme.typography.bodySmall, color = c.textDim, maxLines = 1)
         }
         when (device.pair) {
-            PairState.Pairing -> CircularProgressIndicator(Modifier.size(20.dp), color = c.accent, trackColor = c.muted, strokeWidth = 2.dp)
+            PairState.Pairing -> com.shayor.cadence.ui.components.Spinner(size = 20.dp)
             PairState.Paired -> Icon(Icons.Rounded.Check, contentDescription = "Paired", tint = c.accent)
             else -> Unit
         }

@@ -97,7 +97,9 @@ class CadenceViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putString(KEY_SAVED_EQ, SavedEq.encode(list)).apply()
     }
 
-    fun setCustomEq(gains: List<Int>) =
+    fun setCustomEq(gains: List<Int>) {
+        // Any edit plays the edited curve, so a comparison with the original preset ends.
+        _comparing.value = false
         if (demo.value) {
             demoOnePlus.update { s ->
                 val p = s.customEq ?: return@update s
@@ -106,6 +108,40 @@ class CadenceViewModel(app: Application) : AndroidViewModel(app) {
         } else {
             onePlus.setCustomEq(gains)
         }
+    }
+
+    // --- Fine-tuning a preset -------------------------------------------------------------------
+    // The presets are fixed tunings in the earbuds; their curves are never reported. Fine-tuning
+    // starts the custom slot from a curve shaped like the preset, and lets the person flip between
+    // the real preset and their version to tune by ear. Nothing here is kept between launches.
+
+    private val _tuning = MutableStateFlow<EqPreset?>(null)
+    /** The preset being fine-tuned in the custom slot, or null when not tuning. */
+    val tuning: StateFlow<EqPreset?> = _tuning.asStateFlow()
+
+    private val _comparing = MutableStateFlow(false)
+    /** True while the earbuds play the original preset, for comparison. */
+    val comparing: StateFlow<Boolean> = _comparing.asStateFlow()
+
+    /** Starts fine-tuning [from]: writes [start] to the custom slot and plays it. */
+    fun startTuning(from: EqPreset, start: List<Int>) {
+        setCustomEq(start)
+        _tuning.value = from
+    }
+
+    /** Plays the original preset ([original] true) or the tuned version, without changing either. */
+    fun compareOriginal(original: Boolean) {
+        val from = _tuning.value ?: return
+        if (_comparing.value == original) return
+        _comparing.value = original
+        setEq(if (original) from else EqPreset.Custom)
+    }
+
+    /** Leaves fine-tuning; whatever is playing keeps playing. */
+    fun endTuning() {
+        _tuning.value = null
+        _comparing.value = false
+    }
 
     /** Debug builds only: sample data so every screen can be seen without real earbuds. */
     private val demo = MutableStateFlow(false)
@@ -336,8 +372,14 @@ class CadenceViewModel(app: Application) : AndroidViewModel(app) {
                 notify("Couldn't switch", Notice.Tone.Problem, "Paused here instead")
                 return@launch
             }
+            // Only a confirmed switch counts: wait for Android to report this phone's media link gone.
+            val moved = withTimeoutOrNull(4_000) { devices.first { list -> list.any { it.address == buds.address && !it.media } } } != null
+            if (!moved) {
+                notify("Couldn't switch to ${link.name}", Notice.Tone.Problem, "Music stays on this phone")
+                onePlus.refreshLinks()
+                return@launch
+            }
             MediaHandoff.markAway(getApplication(), buds.address)
-            withTimeoutOrNull(3_000) { devices.first { list -> list.any { it.address == buds.address && !it.media } } }
             notify("Switched to ${link.name}", Notice.Tone.Done)
             onePlus.refreshLinks()
             // Some players resume by themselves when the media link drops (the call link stays up and
@@ -375,9 +417,15 @@ class CadenceViewModel(app: Application) : AndroidViewModel(app) {
                     return@launch
                 }
                 // Resume only once Android routes media to the earbuds, or the speaker would play it.
-                withTimeoutOrNull(6_000) {
+                // Without that confirmation, nothing is resumed and the switch is reported as failed.
+                val back = withTimeoutOrNull(6_000) {
                     devices.first { list -> list.any { it.address == buds.address && it.media } }
                     while (!audio.hasA2dpOutput()) delay(100)
+                } != null
+                if (!back) {
+                    notify("Couldn't switch to this phone", Notice.Tone.Problem, "Try again in a moment")
+                    onePlus.refreshLinks()
+                    return@launch
                 }
                 delay(300)
             }

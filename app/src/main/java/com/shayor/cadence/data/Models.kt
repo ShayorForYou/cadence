@@ -20,6 +20,12 @@ data class AudioDevice(
     val onePlus: Boolean = false,
     /** This phone's media (A2DP) link to it is up, i.e. music from this phone plays there. */
     val media: Boolean = true,
+    /**
+     * This phone is streaming audio to it right now (Android's own A2DP "playing" state). With dual
+     * connection, false while the earbuds are connected elsewhere means any music comes from there:
+     * the earbuds themselves never say which device they're playing.
+     */
+    val streaming: Boolean = false,
 )
 
 enum class BtStatus { Unsupported, NeedsPermission, Off, Ready }

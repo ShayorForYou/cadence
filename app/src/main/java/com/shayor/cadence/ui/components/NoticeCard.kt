@@ -58,7 +58,7 @@ fun NoticeCard(notice: Notice, onDismiss: () -> Unit, modifier: Modifier = Modif
     val tint = if (notice.tone == Notice.Tone.Problem) Warm else c.accent
     val twoLines = notice.detail != null
     val shape = RoundedCornerShape(if (twoLines) 24.dp else 50.dp)
-    val fill = if (c.dark) Color.White.copy(alpha = 0.06f).compositeOver(c.surface) else c.surface
+    val fill = c.glassFloat
 
     // Time left, drawn as a hairline that shrinks from both ends toward the middle.
     val left = remember(notice) { Animatable(1f) }
@@ -67,10 +67,7 @@ fun NoticeCard(notice: Notice, onDismiss: () -> Unit, modifier: Modifier = Modif
     Row(
         modifier
             .widthIn(max = 480.dp)
-            .shadow(24.dp, shape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.3f))
-            .clip(shape)
-            .background(fill)
-            .then(if (c.dark) Modifier.border(1.dp, Color.White.copy(alpha = 0.07f), shape) else Modifier)
+            .glass(shape, fill = fill, elevation = 14.dp)
             .drawWithContent {
                 drawContent()
                 val w = size.width * 0.5f * left.value

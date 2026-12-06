@@ -97,6 +97,12 @@ import com.shayor.cadence.ui.components.BudArt
 import com.shayor.cadence.ui.components.reveal
 import com.shayor.cadence.ui.components.SheetHandle
 import com.shayor.cadence.ui.theme.Cadence
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import com.shayor.cadence.ui.components.Placeholder
+import com.shayor.cadence.ui.components.glass
+import com.shayor.cadence.ui.components.pressScale
 import kotlinx.coroutines.launch
 
 private fun Gesture.icon(): ImageVector = when (this) {
@@ -133,8 +139,17 @@ fun ColumnScope.ControlsTab(vm: CadenceViewModel, device: AudioDevice?, op: OneP
     var side by rememberSaveable { mutableStateOf(Pod.Left) }
     var editing by rememberSaveable { mutableStateOf<Gesture?>(null) }
 
-    Spacer(Modifier.height(12.dp))
-    BudPicker(side, onSelect = { side = it }, modifier = Modifier.reveal())
+    Spacer(Modifier.height(14.dp))
+    Panel(padding = 8.dp) {
+        BudPicker(side, onSelect = { side = it })
+        Text(
+            "Tap an earbud to set up its gestures.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Cadence.colors.textDim,
+            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
+    }
 
     AnimatedContent(
         targetState = side,
@@ -183,23 +198,80 @@ fun ColumnScope.ControlsTab(vm: CadenceViewModel, device: AudioDevice?, op: OneP
     }
 }
 
+/** The gestures as a two-column grid of glass tiles; an odd last one spans the full width. */
 @Composable
 private fun GestureList(gestures: List<Gesture>, pod: Pod, op: OnePlusState, loading: Boolean, onEdit: (Gesture) -> Unit) {
-    Panel(padding = 16.dp) {
-        gestures.forEachIndexed { i, g ->
-            if (i > 0) HorizontalDivider(color = Cadence.colors.muted)
-            val action = op.action(pod, g)
-            val cycle = op.noiseCycle?.takeIf { action == TouchAction.Noise }
-            NavRow(
-                title = g.title,
-                // "Switch noise mode" is long for a value; the modes below say the rest.
-                value = if (action == TouchAction.Noise) "Noise mode" else action?.title ?: "Custom",
-                valueLoading = loading,
-                onClick = { if (!loading) onEdit(g) },
-                icon = g.icon(),
-                caption = g.hint,
-                captionContent = cycle?.let { { CycleIcons(it) } },
-            )
+    Column(Modifier.reveal(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        gestures.chunked(2).forEach { pair ->
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                pair.forEach { g ->
+                    GestureTile(g, op.action(pod, g), op.noiseCycle, loading, Modifier.weight(1f).fillMaxHeight()) { if (!loading) onEdit(g) }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * One gesture: its icon, name and how to do it, with what it does now in the accent at the foot.
+ * The whole tile presses in when tapped; a new action slides into place.
+ */
+@Composable
+private fun GestureTile(
+    gesture: Gesture,
+    action: TouchAction?,
+    noiseCycle: Set<NoiseMode>?,
+    loading: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val c = Cadence.colors
+    val source = remember { MutableInteractionSource() }
+    Column(
+        modifier
+            .pressScale(source)
+            .glass(RoundedCornerShape(22.dp))
+            .clickable(source, indication = androidx.compose.material3.ripple(), role = Role.Button, onClick = onClick)
+            .padding(16.dp),
+    ) {
+        Box(
+            Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(c.accentSoft),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(gesture.icon(), null, tint = c.accent, modifier = Modifier.size(20.dp))
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(gesture.title, style = MaterialTheme.typography.titleMedium, color = c.text, maxLines = 1)
+        Text(gesture.hint, style = MaterialTheme.typography.bodySmall, color = c.textDim, maxLines = 2)
+        // Pushes the action to the foot, so tiles side by side line up.
+        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.height(12.dp))
+        if (loading) {
+            Placeholder(86.dp, 14.dp)
+        } else {
+            AnimatedContent(
+                targetState = action,
+                transitionSpec = {
+                    (fadeIn(tween(220, 60)) + androidx.compose.animation.slideInVertically(tween(220)) { it / 2 }) togetherWith fadeOut(tween(100))
+                },
+                label = "tile-action",
+            ) { a ->
+                if (a == TouchAction.Noise && noiseCycle != null) {
+                    CycleIcons(noiseCycle)
+                } else {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (a != null) Icon(a.icon(), null, tint = c.accent, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            a?.title ?: "Custom",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = c.accent,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -224,6 +296,7 @@ private fun ActionSheet(
         onDismissRequest = onDismiss,
         sheetState = state,
         containerColor = c.surface,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
         scrimColor = Color.Black.copy(alpha = 0.32f),
         dragHandle = { SheetHandle() },
     ) {
@@ -469,7 +542,7 @@ private fun BudPicker(side: Pod, onSelect: (Pod) -> Unit, modifier: Modifier = M
                     BudArt(
                         right = pod == Pod.Right,
                         modifier = Modifier
-                            .size(width = 86.dp, height = 138.dp)
+                            .size(width = 76.dp, height = 122.dp)
                             .graphicsLayer {
                                 val sc = (0.8f + 0.2f * t) * press
                                 scaleX = sc; scaleY = sc

@@ -14,8 +14,8 @@ android {
         applicationId = "com.shayor.cadence"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
     }
 
     // CI signs releases with the key from repository secrets (see .github/workflows/release.yml). Without these

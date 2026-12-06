@@ -93,6 +93,8 @@ class BudsRepository(context: Context) {
             addAction(BluetoothDevice.ACTION_NAME_CHANGED)
             addAction(ACTION_ALIAS_CHANGED)
             addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
+            // Streaming starting or stopping, so the audio source shown follows what really plays.
+            addAction(BluetoothA2dp.ACTION_PLAYING_STATE_CHANGED)
             addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
             addAction(ACTION_LE_AUDIO_CONNECTION_STATE_CHANGED)
             addAction(ACTION_BATTERY_LEVEL_CHANGED)
@@ -212,7 +214,8 @@ class BudsRepository(context: Context) {
         val remoteName = runCatching { device.name }.getOrNull().orEmpty()
         val onePlus = onePlusBuds4.containsMatchIn(remoteName) || onePlusBuds4.containsMatchIn(name)
         val media = runCatching { proxies[BluetoothProfile.A2DP]?.getConnectionState(device) }.getOrNull() == BluetoothProfile.STATE_CONNECTED
-        return AudioDevice(device.address, name, kindOf(name, cls?.deviceClass), link, battery, onePlus, media)
+        val streaming = media && runCatching { (proxies[BluetoothProfile.A2DP] as? BluetoothA2dp)?.isA2dpPlaying(device) }.getOrNull() == true
+        return AudioDevice(device.address, name, kindOf(name, cls?.deviceClass), link, battery, onePlus, media, streaming)
     }
 
     fun remoteDevice(address: String): BluetoothDevice? =

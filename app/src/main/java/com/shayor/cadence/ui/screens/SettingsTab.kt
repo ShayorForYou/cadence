@@ -65,6 +65,22 @@ import com.shayor.cadence.ui.components.SwitchRowPlaceholder
 import com.shayor.cadence.ui.components.SectionLabel
 import com.shayor.cadence.ui.components.SwitchRow
 import com.shayor.cadence.ui.theme.Cadence
+import com.shayor.cadence.ui.components.DialogAction
+import com.shayor.cadence.ui.components.GlassDialog
+import com.shayor.cadence.ui.components.GlassTextField
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.Earbuds
+import androidx.compose.material.icons.rounded.Hearing
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material3.Icon
+import androidx.compose.ui.text.style.TextOverflow
+import com.shayor.cadence.ui.components.glassChip
+import com.shayor.cadence.ui.components.pressScale
 
 @Composable
 fun ColumnScope.SettingsTab(
@@ -77,21 +93,40 @@ fun ColumnScope.SettingsTab(
     val c = Cadence.colors
     PageTitle("Settings")
 
-    val ready = controlsReady(device, op)
     val live = budsLive(device, op)
     val earbudSwitches = listOf(Feature.InEarDetection, Feature.DualConnection)
         .filter { it in op.switches || (op.loading && op.switches.isEmpty()) }
+
+    var renaming by rememberSaveable { mutableStateOf(false) }
+    val rename = rememberRenamer { renamed, message ->
+        vm.refresh()
+        when {
+            renamed -> vm.notify("Renamed", com.shayor.cadence.ui.Notice.Tone.Done)
+            message != null -> vm.notify(message)
+        }
+    }
+    Spacer(Modifier.height(14.dp))
+    DeviceCard(device, onChoose = if (device == null) onPair else onChooseDevice, onPair = onPair, onRename = { renaming = true })
+    if (renaming && device != null) {
+        RenameDialog(
+            current = device.name,
+            onSave = { name -> renaming = false; rename(device.address, name.trim()) },
+            onDismiss = { renaming = false },
+        )
+    }
+
     if (live) {
         SectionLabel("Earbuds")
         Panel(padding = 16.dp) {
             val alert by vm.alertVolume.collectAsStateWithLifecycle()
             AlertVolume(op.promptVolume ?: alert, loading = false, vm::setPromptVolume)
-            if (earbudSwitches.isNotEmpty()) HorizontalDivider(color = c.muted, modifier = Modifier.padding(vertical = 4.dp))
+            if (earbudSwitches.isNotEmpty()) com.shayor.cadence.ui.components.Hairline(Modifier.padding(vertical = 4.dp))
             earbudSwitches.forEachIndexed { i, f ->
-                if (i > 0) HorizontalDivider(color = c.muted, modifier = Modifier.padding(vertical = 4.dp))
+                if (i > 0) com.shayor.cadence.ui.components.Hairline(Modifier.padding(vertical = 4.dp))
                 val on = op.switches[f]
+                val icon = if (f == Feature.InEarDetection) Icons.Rounded.Hearing else Icons.Rounded.Devices
                 if (on == null) SwitchRowPlaceholder(f.title, f.caption)
-                else SwitchRow(f.title, on, { vm.setSwitch(f, it) }, f.caption)
+                else SwitchRow(f.title, on, { vm.setSwitch(f, it) }, f.caption, icon = icon)
             }
         }
     }
@@ -102,57 +137,59 @@ fun ColumnScope.SettingsTab(
     SectionLabel("Appearance")
     AppearancePanel(vm)
 
-    var renaming by rememberSaveable { mutableStateOf(false) }
-    val rename = rememberRenamer { renamed, message ->
-        vm.refresh()
-        when {
-            renamed -> vm.notify("Renamed", com.shayor.cadence.ui.Notice.Tone.Done)
-            message != null -> vm.notify(message)
-        }
-    }
-    SectionLabel("Device")
-    Panel(padding = 16.dp) {
-        NavRow(
-            title = device?.name ?: "No device",
-            value = null,
-            caption = device?.let { linkLabel(it.link) } ?: "Add your earbuds to get started",
-            icon = device?.let { kindIcon(it.kind) },
-            onClick = if (device == null) onPair else onChooseDevice,
-        )
-        if (device != null) {
-            HorizontalDivider(color = c.muted)
-            NavRow(
-                title = "Name",
-                value = device.name,
-                caption = "Shown everywhere on this phone",
-                icon = Icons.Rounded.Edit,
-                onClick = { renaming = true },
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        CadenceButton("Add a device", onPair, Modifier.fillMaxWidth(), filled = false, icon = Icons.Rounded.Add)
-    }
-    if (renaming && device != null) {
-        RenameDialog(
-            current = device.name,
-            onSave = { name -> renaming = false; rename(device.address, name.trim()) },
-            onDismiss = { renaming = false },
-        )
-    }
-
     SectionLabel("About")
     Panel(padding = 16.dp) {
         if (live) {
             InfoRow("Model", "OnePlus Buds 4")
             if (op.firmware != null || op.loading) {
-                HorizontalDivider(color = c.muted)
+                com.shayor.cadence.ui.components.Hairline()
                 InfoRow("Firmware", op.firmware, loading = op.firmware == null)
             }
-            HorizontalDivider(color = c.muted)
+            com.shayor.cadence.ui.components.Hairline()
         }
         val ctx = LocalContext.current
         val version = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull()
         InfoRow("Cadence", version ?: "–")
+    }
+}
+
+/**
+ * The earbuds at the top of Settings: icon, name and status, tap to switch device, with rename and
+ * add as quiet glass buttons beneath.
+ */
+@Composable
+private fun DeviceCard(device: AudioDevice?, onChoose: () -> Unit, onPair: () -> Unit, onRename: () -> Unit) {
+    val c = Cadence.colors
+    Panel(padding = 16.dp) {
+        val source = remember { MutableInteractionSource() }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .pressScale(source)
+                .clip(RoundedCornerShape(18.dp))
+                .clickable(source, indication = null, role = Role.Button, onClick = onChoose)
+                .padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(56.dp).glassChip(RoundedCornerShape(18.dp)), contentAlignment = Alignment.Center) {
+                Icon(device?.let { kindIcon(it.kind) } ?: Icons.Rounded.Earbuds, null, tint = c.accent, modifier = Modifier.size(28.dp))
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(device?.name ?: "No earbuds yet", style = MaterialTheme.typography.titleLarge, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    device?.let { linkLabel(it.link) + (it.battery?.let { b -> " · $b%" } ?: "") } ?: "Add your earbuds to get started",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = c.textDim,
+                )
+            }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, if (device == null) "Add earbuds" else "Switch device", tint = c.textDim, modifier = Modifier.size(22.dp))
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (device != null) CadenceButton("Rename", onRename, Modifier.weight(1f), filled = false, icon = Icons.Rounded.Edit)
+            CadenceButton("Add a device", onPair, Modifier.weight(1f), filled = false, icon = Icons.Rounded.Add)
+        }
     }
 }
 
@@ -171,46 +208,27 @@ private fun RenameDialog(current: String, onSave: (String) -> Unit, onDismiss: (
     val c = Cadence.colors
     var name by rememberSaveable { mutableStateOf(current) }
     val valid = name.isNotBlank() && name.trim() != current
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = c.surface,
-        shape = RoundedCornerShape(28.dp),
-        title = { Text("Rename earbuds", style = MaterialTheme.typography.titleLarge, color = c.text) },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it.take(32) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { if (valid) onSave(name) }),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = c.accent,
-                        unfocusedBorderColor = c.muted,
-                        cursorColor = c.accent,
-                        focusedTextColor = c.text,
-                        unfocusedTextColor = c.text,
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    "Shows in Bluetooth settings and every app on this phone. Other phones still see the factory name.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = c.textDim,
-                )
-            }
+    GlassDialog(
+        title = "Rename earbuds",
+        onDismiss = onDismiss,
+        actions = {
+            DialogAction("Cancel", onDismiss)
+            DialogAction("Rename", { onSave(name) }, primary = true, enabled = valid)
         },
-        confirmButton = {
-            TextButton(onClick = { onSave(name) }, enabled = valid) {
-                Text("Rename", color = if (valid) c.accent else c.textDim, style = MaterialTheme.typography.labelLarge)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel", color = c.textDim, style = MaterialTheme.typography.labelLarge) }
-        },
-    )
+    ) {
+        GlassTextField(
+            value = name,
+            onValueChange = { name = it.take(32) },
+            capitalization = KeyboardCapitalization.Words,
+            onDone = { if (valid) onSave(name) },
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "Shows in Bluetooth settings and every app on this phone. Other phones still see the factory name.",
+            style = MaterialTheme.typography.bodySmall,
+            color = c.textDim,
+        )
+    }
 }
 
 /** The short summary when the earbuds connect; asks for notification permission when needed. */
@@ -239,6 +257,7 @@ private fun NotificationsPanel(vm: CadenceViewModel) {
                 }
             },
             caption = "Battery and noise mode for a few seconds, then it tidies itself away.",
+            icon = Icons.Rounded.NotificationsActive,
         )
     }
 }
@@ -249,35 +268,33 @@ private fun AlertVolume(level: Int?, loading: Boolean, onChange: (Int) -> Unit) 
     val c = Cadence.colors
     if (level == null && !loading) return
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Text("Alert volume", style = MaterialTheme.typography.bodyLarge, color = c.text)
-        Spacer(Modifier.height(2.dp))
-        Text(
-            "Sounds the earbuds play, like connected or battery low. The earbuds can't report this level, so it shows what you last set in Cadence.",
-            style = MaterialTheme.typography.bodySmall,
-            color = c.textDim,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            com.shayor.cadence.ui.components.IconBadge(Icons.AutoMirrored.Rounded.VolumeUp, size = 36.dp)
+            Spacer(Modifier.width(14.dp))
+            Column {
+                Text("Alert volume", style = MaterialTheme.typography.bodyLarge, color = c.text)
+                Text("Connected, battery low and other alerts.", style = MaterialTheme.typography.bodySmall, color = c.textDim)
+            }
+        }
         if (level == null) {
             Placeholder(260.dp, 18.dp, Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 22.dp), shape = androidx.compose.foundation.shape.CircleShape)
         } else {
             val min = com.shayor.cadence.data.oneplus.OnePlusProtocol.PROMPT_MIN
             val max = com.shayor.cadence.data.oneplus.OnePlusProtocol.PROMPT_MAX
-            androidx.compose.material3.Slider(
-                value = level.toFloat(),
-                onValueChange = { onChange(Math.round(it)) },
-                valueRange = min.toFloat()..max.toFloat(),
-                steps = (max - min - 1).coerceAtLeast(0),
-                colors = androidx.compose.material3.SliderDefaults.colors(
-                    thumbColor = c.accent,
-                    activeTrackColor = c.accent,
-                    inactiveTrackColor = c.muted,
-                    activeTickColor = c.onAccent.copy(alpha = 0.5f),
-                    inactiveTickColor = c.textDim.copy(alpha = 0.4f),
-                ),
-            )
+            Spacer(Modifier.height(16.dp))
+            com.shayor.cadence.ui.components.LevelBars(level, min, max, onChange, "Alert volume")
+            Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth()) {
                 Text("Soft", style = MaterialTheme.typography.bodySmall, color = c.textDim, modifier = Modifier.weight(1f))
                 Text("Loud", style = MaterialTheme.typography.bodySmall, color = c.textDim)
             }
+            // The earbuds can't report this level, so say what the bars show.
+            Text(
+                "Shows what you last set in Cadence; the earbuds can't report it.",
+                style = MaterialTheme.typography.bodySmall,
+                color = c.textDim.copy(alpha = 0.75f),
+                modifier = Modifier.padding(top = 8.dp),
+            )
         }
     }
 }

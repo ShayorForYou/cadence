@@ -80,11 +80,7 @@ fun EmptyState(
         )
         if (busy) {
             Spacer(Modifier.height(22.dp))
-            LinearProgressIndicator(
-                Modifier.width(120.dp).height(4.dp).clip(CircleShape),
-                color = c.accent,
-                trackColor = c.muted,
-            )
+            SweepBar(Modifier.width(120.dp))
         }
         if (action != null) {
             Spacer(Modifier.height(26.dp))

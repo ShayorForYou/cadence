@@ -41,6 +41,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.shayor.cadence.data.BtStatus
 import com.shayor.cadence.data.rememberPairAction
 import com.shayor.cadence.ui.CadenceViewModel
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
 import com.shayor.cadence.ui.screens.GateScreen
 import com.shayor.cadence.ui.screens.MainScreen
 
@@ -77,7 +79,12 @@ fun CadenceApp(vm: CadenceViewModel = viewModel(), demo: Boolean = false) {
         }
     }
     CadenceTheme(Color(accent), dark) {
-        CadenceContent(vm, demo)
+        // The launch intro plays once per launch, over the app as it loads; not again on rotation.
+        var intro by rememberSaveable { mutableStateOf(true) }
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+            CadenceContent(vm, demo)
+            if (intro) com.shayor.cadence.ui.components.Intro(onDone = { intro = false })
+        }
     }
 }
 

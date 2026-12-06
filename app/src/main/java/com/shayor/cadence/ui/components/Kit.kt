@@ -73,7 +73,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shayor.cadence.ui.theme.Cadence
 
-val PanelShape = RoundedCornerShape(24.dp)
+val PanelShape = CardShape
 
 // --- Entrance -------------------------------------------------------------------------------------
 
@@ -102,12 +102,16 @@ fun Modifier.reveal(): Modifier {
     val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         delay(45L * slot.coerceAtMost(7))
-        progress.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = 260f))
+        // Slightly under-damped: each item rises, overshoots a hair and settles.
+        progress.animateTo(1f, spring(dampingRatio = 0.78f, stiffness = 240f))
     }
     return graphicsLayer {
         val p = progress.value
         alpha = p.coerceIn(0f, 1f)
         translationY = (1f - p) * 22.dp.toPx()
+        val s = 0.97f + 0.03f * p
+        scaleX = s
+        scaleY = s
     }
 }
 
@@ -122,8 +126,7 @@ fun Panel(
         modifier
             .reveal()
             .fillMaxWidth()
-            .clip(PanelShape)
-            .background(Cadence.colors.surface)
+            .glass()
             .padding(padding),
         content = content,
     )
@@ -144,7 +147,12 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
 @Composable
 fun Modifier.pressScale(source: MutableInteractionSource): Modifier {
     val pressed by source.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.96f else 1f, spring(stiffness = 600f), label = "press")
+    // A quick dip on press, released with a soft overshoot.
+    val scale by animateFloatAsState(
+        if (pressed) 0.96f else 1f,
+        if (pressed) spring(stiffness = 900f) else spring(dampingRatio = 0.5f, stiffness = 450f),
+        label = "press",
+    )
     return graphicsLayer { scaleX = scale; scaleY = scale }
 }
 
@@ -168,8 +176,7 @@ fun CadenceButton(
         modifier
             .pressScale(source)
             .heightIn(min = 52.dp)
-            .clip(CircleShape)
-            .background(if (filled) c.accent else c.accentSoft)
+            .then(if (filled) Modifier.accentFill(CircleShape) else Modifier.glass(CircleShape, c.glassStrong))
             .clickable(source, indication = null, enabled = enabled, role = Role.Button) {
                 haptics.performHapticFeedback(HapticFeedbackType.VirtualKey)
                 if (wiggleIcon) {
@@ -188,9 +195,9 @@ fun CadenceButton(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val fg = if (filled) c.onAccent else c.accent
+        val fg = if (filled) c.onAccent else c.text
         if (icon != null) {
-            Icon(icon, null, tint = fg, modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = wiggle.value })
+            Icon(icon, null, tint = if (filled) c.onAccent else c.accent, modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = wiggle.value })
             Spacer(Modifier.width(8.dp))
         }
         Text(text, style = MaterialTheme.typography.labelLarge, color = fg, maxLines = 1)
@@ -218,45 +225,45 @@ fun <T> Segmented(
     LaunchedEffect(index) {
         if (index >= 0) {
             launch { shown.animateTo(1f, tween(200)) }
-            position.animateTo(index.toFloat(), spring(dampingRatio = 0.78f, stiffness = 420f))
+            position.animateTo(index.toFloat(), spring(dampingRatio = 0.7f, stiffness = 360f))
         } else {
             shown.animateTo(0f, tween(150))
         }
     }
-    val accent = c.accent
-    val gap = 4.dp
+    val trackShape = RoundedCornerShape(20.dp)
     Row(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(c.muted.copy(alpha = 0.6f))
+            .clip(trackShape)
+            .background(c.well)
+            .border(1.dp, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Black.copy(alpha = if (c.dark) 0.15f else 0.04f), c.rimLow)), trackShape)
             .drawBehind {
+                // A glass lens that glides to the choice and stretches as it travels.
                 val pad = 4.dp.toPx()
-                val g = gap.toPx()
                 val n = options.size.coerceAtLeast(1)
-                val itemW = (size.width - pad * 2 - g * (n - 1)) / n
-                drawRoundRect(
-                    accent,
-                    topLeft = Offset(pad + position.value * (itemW + g), pad),
-                    size = Size(itemW, size.height - pad * 2),
-                    cornerRadius = CornerRadius(14.dp.toPx()),
+                val itemW = (size.width - pad * 2) / n
+                drawLens(
+                    c,
+                    androidx.compose.ui.geometry.Rect(Offset(pad + position.value * itemW, pad), Size(itemW, size.height - pad * 2)),
+                    velocity = position.velocity,
                     alpha = shown.value,
+                    corner = 16.dp.toPx(),
                 )
             }
             .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(gap),
     ) {
         options.forEachIndexed { i, option ->
             val isOn = i == index
             // Animate the selection, not the colours: a theme change then snaps instead of
             // recomposing every segment for a few hundred milliseconds.
-            val on by animateFloatAsState(if (isOn) 1f else 0f, tween(220), label = "seg-on")
-            val fg = lerp(c.textDim, c.onAccent, on)
+            val on by animateFloatAsState(if (isOn) 1f else 0f, tween(240), label = "seg-on")
+            val fg = lerp(c.textDim, c.text, on)
+            val iconTint = lerp(c.textDim, c.accent, on)
             Column(
                 Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(14.dp))
-                    .selectable(isOn, role = Role.Tab) {
+                    .clip(RoundedCornerShape(16.dp))
+                    .selectable(isOn, interactionSource = null, indication = null, role = Role.Tab) {
                         if (!isOn) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                         onSelect(option)
                     }
@@ -264,8 +271,8 @@ fun <T> Segmented(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (icon != null) {
-                    val scale by animateFloatAsState(if (isOn) 1.08f else 1f, spring(dampingRatio = 0.5f, stiffness = 500f), label = "seg-icon")
-                    Icon(icon(option), null, tint = fg, modifier = Modifier.size(22.dp).graphicsLayer { scaleX = scale; scaleY = scale })
+                    val scale by animateFloatAsState(if (isOn) 1.1f else 1f, spring(dampingRatio = 0.45f, stiffness = 500f), label = "seg-icon")
+                    Icon(icon(option), null, tint = iconTint, modifier = Modifier.size(22.dp).graphicsLayer { scaleX = scale; scaleY = scale })
                     Spacer(Modifier.height(6.dp))
                 }
                 androidx.compose.foundation.text.BasicText(
@@ -304,6 +311,8 @@ fun SwitchRow(
     onChange: (Boolean) -> Unit,
     caption: String? = null,
     enabled: Boolean = true,
+    /** An optional icon tile on the left, as in a settings list. */
+    icon: ImageVector? = null,
 ) {
     val c = Cadence.colors
     val haptics = LocalHapticFeedback.current
@@ -319,6 +328,10 @@ fun SwitchRow(
             .padding(horizontal = RowBleed, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (icon != null) {
+            IconBadge(icon, size = 36.dp)
+            Spacer(Modifier.width(14.dp))
+        }
         Column(Modifier.weight(1f).padding(end = 16.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, color = c.text)
             if (caption != null) {
@@ -326,19 +339,7 @@ fun SwitchRow(
                 Text(caption, style = MaterialTheme.typography.bodySmall, color = c.textDim)
             }
         }
-        Switch(
-            checked = checked,
-            onCheckedChange = null,
-            enabled = enabled,
-            colors = SwitchDefaults.colors(
-                checkedTrackColor = c.accent,
-                checkedThumbColor = c.onAccent,
-                checkedBorderColor = c.accent,
-                uncheckedTrackColor = c.muted,
-                uncheckedThumbColor = c.textDim,
-                uncheckedBorderColor = c.muted,
-            ),
-        )
+        GlassToggle(checked, enabled = enabled)
     }
 }
 
@@ -419,7 +420,6 @@ fun ChoiceRow(
     val c = Cadence.colors
     val on = animateFloatAsState(if (selected) 1f else 0f, tween(250), label = "choice")
     val dim by animateFloatAsState(if (enabled || busy) 1f else 0.45f, tween(200), label = "choice-dim")
-    val soft = c.accentSoft
     val source = remember { MutableInteractionSource() }
     Row(
         Modifier
@@ -427,7 +427,8 @@ fun ChoiceRow(
             .graphicsLayer { alpha = dim }
             .pressScale(source)
             .clip(RoundedCornerShape(18.dp))
-            .drawBehind { drawRect(soft, alpha = if (busy) 0.5f else on.value) }
+            // The chosen row lifts into raised glass.
+            .drawBehind { drawRaised(c, if (busy) 0.6f else on.value, 18.dp.toPx()) }
             .selectable(selected, enabled = enabled && !busy, interactionSource = source, indication = ripple(), role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = if (icon != null) 12.dp else 16.dp, vertical = if (icon != null) 12.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -435,10 +436,10 @@ fun ChoiceRow(
         if (icon != null) {
             val t = on.value
             Box(
-                Modifier.size(38.dp).clip(CircleShape).background(lerp(c.muted.copy(alpha = 0.55f), c.surface.copy(alpha = 0.55f), t)),
+                Modifier.size(40.dp).clip(RoundedCornerShape(13.dp)).background(lerp(c.well, c.accent, t)),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(icon, null, tint = lerp(c.textDim, c.accent, t), modifier = Modifier.size(19.dp))
+                Icon(icon, null, tint = lerp(c.textDim, c.onAccent, t), modifier = Modifier.size(20.dp))
             }
             Spacer(Modifier.width(14.dp))
         }
@@ -454,18 +455,29 @@ fun ChoiceRow(
         Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
             androidx.compose.animation.Crossfade(busy, animationSpec = tween(200), label = "choice-busy") { working ->
                 if (working) {
-                    androidx.compose.material3.CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        color = c.accent,
-                        trackColor = c.accent.copy(alpha = 0.18f),
-                        strokeWidth = 2.5.dp,
-                    )
+                    Spinner(size = 20.dp)
                 } else {
-                    CheckBubble(on.value)
+                    Tick(selected)
                 }
             }
         }
     }
+}
+
+/** A bare accent tick that springs in when [on] and shrinks away when not. */
+@Composable
+fun Tick(on: Boolean, modifier: Modifier = Modifier) {
+    val c = Cadence.colors
+    val p by animateFloatAsState(if (on) 1f else 0f, spring(dampingRatio = 0.5f, stiffness = 450f), label = "tick")
+    Icon(
+        Icons.Rounded.Check, null, tint = c.accent,
+        modifier = modifier.size(22.dp).graphicsLayer {
+            alpha = p.coerceIn(0f, 1f)
+            val s = 0.4f + 0.6f * p
+            scaleX = s; scaleY = s
+            rotationZ = (1f - p) * -20f
+        },
+    )
 }
 
 /**
@@ -501,8 +513,7 @@ fun Pill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon:
     Row(
         modifier
             .pressScale(source)
-            .clip(CircleShape)
-            .background(if (filled) c.accent else c.accentSoft)
+            .then(if (filled) Modifier.accentFill(CircleShape) else Modifier.glass(CircleShape, c.glassStrong))
             .clickable(source, indication = ripple(), role = Role.Button) {
                 haptics.performHapticFeedback(HapticFeedbackType.VirtualKey)
                 onClick()
@@ -563,7 +574,7 @@ fun MiniCurve(gains: List<Int>, min: Int, max: Int, active: Boolean, modifier: M
 fun IconBadge(icon: ImageVector, modifier: Modifier = Modifier, size: Dp = 38.dp) {
     val c = Cadence.colors
     Box(
-        modifier.size(size).clip(CircleShape).background(c.accentSoft),
+        modifier.size(size).clip(RoundedCornerShape(size * 0.32f)).background(c.accentSoft),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, null, tint = c.accent, modifier = Modifier.size(size * 0.5f))
@@ -576,16 +587,27 @@ private val Low = Color(0xFFD9826F)
 @Composable
 fun Meter(fraction: Float, modifier: Modifier = Modifier, low: Boolean = false) {
     val c = Cadence.colors
-    val f by animateFloatAsState(fraction.coerceIn(0f, 1f), tween(600), label = "meter")
-    Box(modifier.height(6.dp).clip(CircleShape).background(c.muted)) {
-        Box(
-            Modifier
-                .fillMaxWidth(f)
-                .height(6.dp)
-                .clip(CircleShape)
-                .background(if (low) Low else c.accent),
-        )
-    }
+    // Fills from empty the first time it appears, then glides between readings. Drawn, not laid out.
+    val shown = remember { Animatable(0f) }
+    LaunchedEffect(fraction) { shown.animateTo(fraction.coerceIn(0f, 1f), spring(dampingRatio = 0.9f, stiffness = 70f)) }
+    val base = if (low) Low else c.accent
+    val light = lerp(base, Color.White, if (c.dark) 0.3f else 0.2f)
+    Box(
+        modifier
+            .height(6.dp)
+            .clip(CircleShape)
+            .background(c.well)
+            .drawBehind {
+                val w = size.width * shown.value
+                if (w > 0f) {
+                    drawRoundRect(
+                        androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(base, light), startX = 0f, endX = w),
+                        size = Size(w, size.height),
+                        cornerRadius = CornerRadius(size.height / 2f),
+                    )
+                }
+            },
+    )
 }
 
 @Composable

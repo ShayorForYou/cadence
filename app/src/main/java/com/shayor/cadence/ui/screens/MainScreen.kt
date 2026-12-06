@@ -61,7 +61,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -98,6 +97,17 @@ import androidx.compose.runtime.remember
 import com.shayor.cadence.ui.components.Panel
 import com.shayor.cadence.ui.components.SheetHandle
 import com.shayor.cadence.ui.theme.Cadence
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.unit.sp
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.shayor.cadence.ui.components.GlassBackdrop
+import com.shayor.cadence.ui.components.drawLens
+import com.shayor.cadence.ui.components.glass
+import com.shayor.cadence.ui.components.glassChip
 
 private enum class Tab(val title: String, val icon: ImageVector) {
     Home("Home", Icons.Rounded.Home),
@@ -125,12 +135,9 @@ fun MainScreen(vm: CadenceViewModel, onPair: () -> Unit, onOpenSettings: () -> U
         )
     }
 
-    Scaffold(
-        containerColor = c.background,
-        contentWindowInsets = WindowInsets(0),
-        bottomBar = { CadenceNavBar(tab, onSelect = { tab = it }) },
-    ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
+    Box(Modifier.fillMaxSize()) {
+        GlassBackdrop()
+        Box(Modifier.fillMaxSize()) {
             AnimatedContent(
                 targetState = tab,
                 // Content staggers in by itself (see reveal()), so the tab change is a quick fade.
@@ -138,15 +145,21 @@ fun MainScreen(vm: CadenceViewModel, onPair: () -> Unit, onOpenSettings: () -> U
                 label = "tab",
             ) { t ->
                 CompositionLocalProvider(LocalReveal provides remember { RevealOrder() }) {
-                // The status bar inset sits outside the scroll, so content stops below it.
+                // The status bar inset sits outside the scroll, so content stops below it. The page
+                // is at least one screen tall, so an empty state can centre itself with weighted spacers.
+                androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding()) {
+                val screen = maxHeight
                 Column(
                     Modifier
                         .fillMaxSize()
-                        .statusBarsPadding()
                         .clipToBounds()
                         .verticalScroll(rememberScrollState())
+                        .heightIn(min = screen)
                         .padding(horizontal = 20.dp)
-                        .padding(top = 12.dp, bottom = 28.dp),
+                        .padding(top = 12.dp)
+                        // Room for the floating tab bar, so the last card clears it.
+                        .navigationBarsPadding()
+                        .padding(bottom = NavBarHeight + 34.dp),
                 ) {
                     when (t) {
                         Tab.Home -> HomeTab(vm, selected, op, chooseDevice, onPair, onOpenSettings)
@@ -154,6 +167,7 @@ fun MainScreen(vm: CadenceViewModel, onPair: () -> Unit, onOpenSettings: () -> U
                         Tab.Controls -> ControlsTab(vm, selected, op)
                         Tab.Settings -> SettingsTab(vm, selected, op, chooseDevice, onPair)
                     }
+                }
                 }
                 }
             }
@@ -179,12 +193,16 @@ fun MainScreen(vm: CadenceViewModel, onPair: () -> Unit, onOpenSettings: () -> U
                         androidx.compose.animation.SizeTransform(clip = false)
                 },
                 contentAlignment = Alignment.BottomCenter,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(start = 20.dp, end = 20.dp, bottom = 14.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(start = 20.dp, end = 20.dp, bottom = NavBarHeight + 24.dp),
                 label = "notice",
             ) { n ->
                 if (n != null) NoticeCard(n, onDismiss = vm::dismissNotice) else Box(Modifier)
             }
         }
+        CadenceNavBar(tab, onSelect = { tab = it }, modifier = Modifier.align(Alignment.BottomCenter))
     }
 }
 
@@ -217,7 +235,8 @@ fun controlsReady(device: AudioDevice?, op: OnePlusState): Boolean =
 /** Shown in Sound / Controls when there's nothing to adjust yet. */
 @Composable
 fun ColumnScope.NeedsBuds(vm: CadenceViewModel, device: AudioDevice?, op: OnePlusState, what: String) {
-    Spacer(Modifier.height(36.dp))
+    // Centred in the space under the title: equal flexible space above and below.
+    Spacer(Modifier.weight(1f))
     when {
         device == null -> EmptyState(
             art = EmptyArt.Pair,
@@ -250,6 +269,7 @@ fun ColumnScope.NeedsBuds(vm: CadenceViewModel, device: AudioDevice?, op: OnePlu
             busy = true,
         )
     }
+    Spacer(Modifier.weight(1f))
 }
 
 fun kindIcon(kind: DeviceKind): ImageVector = when (kind) {
@@ -280,7 +300,9 @@ fun DeviceHeader(device: AudioDevice?, status: String, onClick: () -> Unit) {
             .padding(horizontal = 6.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconBadge(device?.let { kindIcon(it.kind) } ?: Icons.Rounded.Earbuds, size = 48.dp)
+        Box(Modifier.size(48.dp).glassChip(), contentAlignment = Alignment.Center) {
+            Icon(device?.let { kindIcon(it.kind) } ?: Icons.Rounded.Earbuds, null, tint = c.accent, modifier = Modifier.size(24.dp))
+        }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -312,6 +334,7 @@ private fun DeviceSheet(vm: CadenceViewModel, selected: AudioDevice?, onDismiss:
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = c.surface,
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
         scrimColor = Color.Black.copy(alpha = 0.32f),
         dragHandle = { SheetHandle() },
     ) {
@@ -359,45 +382,86 @@ private fun DeviceSheet(vm: CadenceViewModel, selected: AudioDevice?, onDismiss:
     }
 }
 
+private val NavBarHeight = 68.dp
+
 /**
- * A floating, rounded tab bar. One soft accent pill glides to the chosen tab (drawn behind the
- * row, so the slide is a redraw per frame and nothing more), and the chosen icon gives a small
- * bounce. No ripples: the pill is the feedback.
+ * The floating glass tab bar. Every tab always shows its icon and name. The chosen tab sits in a
+ * bead of glassy liquid that flows to the next tab like a droplet: its leading edge races ahead,
+ * the tail follows, and it thins as it stretches. When it lands, one ripple ring spreads and fades.
+ * All of it is drawn behind the row from three Animatables, so a change costs a redraw per frame
+ * for about half a second and nothing once it rests.
  */
 @Composable
-private fun CadenceNavBar(current: Tab, onSelect: (Tab) -> Unit) {
+private fun CadenceNavBar(current: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier) {
     val c = Cadence.colors
     val haptics = LocalHapticFeedback.current
     val tabs = Tab.entries
     val index = tabs.indexOf(current)
-    val position = remember { Animatable(index.toFloat()) }
-    LaunchedEffect(index) { position.animateTo(index.toFloat(), spring(dampingRatio = 0.72f, stiffness = 380f)) }
-    val pill = c.accentSoft
-    val shape = RoundedCornerShape(30.dp)
+    val lead = remember { Animatable(index.toFloat()) }
+    val tail = remember { Animatable(index.toFloat()) }
+    val ring = remember { Animatable(1f) }
+    LaunchedEffect(index) {
+        launch { lead.animateTo(index.toFloat(), spring(dampingRatio = 0.78f, stiffness = 520f)) }
+        launch {
+            tail.animateTo(index.toFloat(), spring(dampingRatio = 0.86f, stiffness = 160f))
+            ring.snapTo(0f)
+            ring.animateTo(1f, tween(650, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
+        }
+    }
+    val shape = RoundedCornerShape(NavBarHeight / 2)
+    val liquidTop = c.accent.copy(alpha = if (c.dark) 0.34f else 0.26f)
+    val liquidBottom = c.accent.copy(alpha = if (c.dark) 0.16f else 0.12f)
+    val ringColor = c.accent
     Box(
-        Modifier
+        modifier
             .fillMaxWidth()
-            .background(c.background)
             .navigationBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 10.dp),
+            .padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
     ) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .height(64.dp)
-                .clip(shape)
-                .background(c.surface)
-                .border(1.dp, c.muted, shape)
+                .height(NavBarHeight)
+                .glass(shape, fill = c.glassFloat, elevation = 10.dp)
+                // Light themes: a fine dark hairline, so the bar never melts into a white card.
+                .then(if (c.dark) Modifier else Modifier.border(1.dp, Color.Black.copy(alpha = 0.07f), shape))
                 .drawBehind {
                     val inset = 6.dp.toPx()
-                    val slot = size.width / tabs.size
+                    val slot = (size.width - inset * 2) / tabs.size
+                    fun cx(p: Float) = inset + slot * (p + 0.5f)
+                    val a = cx(minOf(lead.value, tail.value))
+                    val b = cx(maxOf(lead.value, tail.value))
+                    val baseW = 56.dp.toPx()
+                    val baseH = 32.dp.toPx()
+                    // Stretched across tabs, the bead thins, as a droplet would.
+                    val stretch = ((b - a) / slot).coerceIn(0f, 1f)
+                    val h = baseH * (1f - 0.3f * stretch)
+                    val iconY = 23.dp.toPx()
+                    val topLeft = Offset(a - baseW / 2f, iconY - h / 2f)
+                    val beadSize = Size(b - a + baseW, h)
+                    val r = CornerRadius(h / 2f)
+                    drawRoundRect(Brush.verticalGradient(listOf(liquidTop, liquidBottom), startY = topLeft.y, endY = topLeft.y + h), topLeft, beadSize, r)
+                    // A glint along the bead's upper half, like light on a drop of water.
                     drawRoundRect(
-                        pill,
-                        topLeft = Offset(position.value * slot + inset, inset),
-                        size = Size(slot - inset * 2, size.height - inset * 2),
-                        cornerRadius = CornerRadius(size.height / 2f),
+                        Brush.verticalGradient(listOf(Color.White.copy(alpha = if (c.dark) 0.14f else 0.35f), Color.Transparent), startY = topLeft.y, endY = topLeft.y + h * 0.6f),
+                        topLeft + Offset(4.dp.toPx(), 2.dp.toPx()), Size(beadSize.width - 8.dp.toPx(), h * 0.5f), CornerRadius(h / 3f),
                     )
-                },
+                    // The landing ripple: one ring spreading from the bead and fading.
+                    val rp = ring.value
+                    if (rp < 1f) {
+                        val grow = 12.dp.toPx() * rp
+                        val c0 = cx(index.toFloat())
+                        drawRoundRect(
+                            ringColor.copy(alpha = 0.45f * (1f - rp)),
+                            Offset(c0 - baseW / 2f - grow, iconY - baseH / 2f - grow),
+                            Size(baseW + grow * 2, baseH + grow * 2),
+                            CornerRadius(baseH / 2f + grow),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()),
+                        )
+                    }
+                }
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             tabs.forEach { t ->
                 val selected = t == current
@@ -419,14 +483,22 @@ private fun CadenceNavBar(current: Tab, onSelect: (Tab) -> Unit) {
                             onSelect(t)
                         },
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
                 ) {
+                    Spacer(Modifier.height(12.dp))
                     Icon(
                         t.icon, null, tint = tint,
                         modifier = Modifier.size(22.dp).graphicsLayer { scaleX = bounce.value; scaleY = bounce.value },
                     )
-                    Spacer(Modifier.height(3.dp))
-                    Text(t.title, style = MaterialTheme.typography.labelSmall, color = tint, maxLines = 1)
+                    Spacer(Modifier.height(9.dp))
+                    Text(
+                        t.title,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = androidx.compose.ui.text.font.FontWeight(if (selected) 700 else 500),
+                            letterSpacing = 0.2.sp,
+                        ),
+                        color = lerp(c.textDim, c.text, on),
+                        maxLines = 1,
+                    )
                 }
             }
         }

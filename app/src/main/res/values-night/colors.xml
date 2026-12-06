@@ -1,4 +1,4 @@
 <resources>
     <!-- The app's own dark background, so opening in dark mode doesn't flash. -->
-    <color name="ink">#FF111215</color>
+    <color name="ink">#FF131615</color>
 </resources>
