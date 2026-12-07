@@ -23,7 +23,7 @@ A calm, private companion app for **OnePlus Buds 4**. Battery, noise control, so
 </p>
 <p align="center">
   <img src="docs/images/store/05-noise-modes.png" width="190" alt="Your noise modes: choose which modes a gesture switches between" />
-  <img src="docs/images/store/06-playing.png" width="190" alt="Play, check and find: now playing, sound check and ring an earbud" />
+  <img src="docs/images/store/06-playing.png" width="190" alt="Switch, check and find: audio source, sound check and ring an earbud" />
   <img src="docs/images/store/07-settings.png" width="190" alt="Fine-tune the rest: your earbuds, alert volume, notifications and appearance" />
 </p>
 
@@ -38,8 +38,8 @@ A calm, private companion app for **OnePlus Buds 4**. Battery, noise control, so
 
 | Feature | Status | Notes |
 |---|:---:|---|
-| Battery: left, right and case, with charging | ✅ | Live: updates the moment anything changes. The case only reports while an earbud is in it, so Cadence shows its last reading otherwise |
-| Noise control: ANC on, Adaptive, Transparency, ANC off | ✅ | The connect notification shows the current mode |
+| Battery: left, right and case, with charging | ✅ | Live: updates the moment anything changes. The case only reports while an earbud is in it, so Cadence shows its last reading otherwise, and whether the case is open, closed or empty |
+| Noise control: ANC on, Adaptive, Transparency, ANC off | ✅ | Also from the notification. The earbuds only switch mode while you're wearing them |
 | EQ presets: Balanced, Serenade, Bass | ✅ | |
 | Custom EQ, six bands | ✅ | Saved on the earbuds; locked until you tap Edit |
 | Fine-tune a preset | ✅ | Starts your custom EQ from a preset's shape, with a switch to compare against the original by ear |
@@ -50,9 +50,9 @@ A calm, private companion app for **OnePlus Buds 4**. Battery, noise control, so
 | Game mode | ✅ | |
 | In-ear detection | ✅ | |
 | Dual connection | ✅ | Lists both connected devices, live as they join and leave |
-| Audio source | ✅ | Choose which connected device plays; both stay connected |
+| Audio source | ⚠️ | Experimental. Choose which connected device plays; both stay connected, but the earbuds don't always follow a switch |
 | Alert volume | ✅ | The earbuds can't report it, so Cadence shows the level you last set |
-| Find my earbuds: ring left or right | ✅ | |
+| Find my earbuds: ring left or right | ✅ | Each earbud rings on its own with Cadence's own sound, which swells to full volume. An earbud in the case can't be rung |
 | Sound check: a chime in each ear | ✅ | |
 | Now playing: artwork, title, play, pause, skip | ✅ | Needs Notification access, which you grant |
 | Firmware version | ✅ | |
@@ -63,8 +63,9 @@ A calm, private companion app for **OnePlus Buds 4**. Battery, noise control, so
 **At a glance**
 - Battery for each earbud and the case, with a charging indicator.
 - Noise control with one tap: ANC on, Adaptive, Transparency or ANC off.
-- A short summary notification when the earbuds connect, with battery and the current noise mode. It tidies itself away after a few seconds.
-- With dual connection, the audio source card shows both connected devices and lets you choose which one plays.
+- A notification when the earbuds connect, with battery and four noise control buttons. It stays until you swipe it away, and nothing runs in the background.
+- The case shows whether it's open, closed or empty.
+- With dual connection, the audio source card (experimental) shows both connected devices and lets you choose which one plays.
 
 **Sound**
 - Balanced, Serenade and Bass presets, each of which you can fine-tune: Cadence starts your custom EQ from the preset's shape, and a switch flips between the original and your version so you can tune by ear.
@@ -79,7 +80,7 @@ A calm, private companion app for **OnePlus Buds 4**. Battery, noise control, so
 
 **And**
 - Now playing with artwork, play, pause and skip (with Notification access).
-- Ring an earbud to find it, and a sound check that plays a chime in each ear.
+- Ring each earbud on its own to find it, with a sound that starts softly and swells; Cadence warns you first if one is in your ear. A sound check plays a chime in each ear.
 - Alert volume for the earbuds' own sounds.
 - A glass design with light, dark or Auto theme, six accent colours or any colour you like.
 - Quiet notices in the app's own colours, which you can tap away.
@@ -90,7 +91,7 @@ Cadence has **no internet permission**: nothing leaves your phone. Bluetooth is 
 
 ## Download
 
-Get the latest APK from [Releases](../../releases/latest). Requires Android 8.0 or newer.
+Get the latest APK from [Releases](../../releases/latest), about 1.5 MB. Requires Android 8.0 or newer.
 
 > The earbuds allow one app to control them at a time. Cadence lets go of the connection whenever it leaves the screen, so it and HeyMelody don't block each other.
 
@@ -124,6 +125,6 @@ Signing uses four repository secrets: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `K
 ## Credits
 
 - The Buds 4 control protocol follows the MIT-licensed reverse-engineering notes in [OP-Buds-4-PC-Controls](https://github.com/Megalodon-sharky/OP-Buds-4-PC-Controls); Cadence is an independent Kotlin implementation.
-- [Manrope](https://github.com/sharanda/manrope) typeface, under the SIL Open Font License ([`licenses/Manrope-OFL.txt`](licenses/Manrope-OFL.txt)).
+- [Manrope](https://github.com/sharanda/manrope) typeface (a subset: Latin, weights 400 to 700), under the SIL Open Font License ([`licenses/Manrope-OFL.txt`](licenses/Manrope-OFL.txt)).
 
 Cadence is an independent project, not affiliated with or endorsed by OnePlus or OPPO. OnePlus and OnePlus Buds are trademarks of their owners.

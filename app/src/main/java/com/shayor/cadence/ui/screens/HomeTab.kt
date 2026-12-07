@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.rounded.Hearing
+import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.Laptop
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Lock
@@ -74,6 +75,12 @@ import com.shayor.cadence.data.oneplus.Level
 import com.shayor.cadence.data.oneplus.NoiseMode
 import com.shayor.cadence.data.oneplus.OnePlusState
 import com.shayor.cadence.data.oneplus.Pod
+import com.shayor.cadence.data.oneplus.RingWay
+import com.shayor.cadence.data.oneplus.anyInEar
+import com.shayor.cadence.data.oneplus.budInEar
+import com.shayor.cadence.data.oneplus.caseState
+import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
+import com.shayor.cadence.data.oneplus.ringWay
 import com.shayor.cadence.ui.CadenceViewModel
 import com.shayor.cadence.ui.components.BudArt
 import com.shayor.cadence.ui.components.CadenceButton
@@ -89,6 +96,9 @@ import com.shayor.cadence.ui.components.SectionLabel
 import com.shayor.cadence.ui.components.Segmented
 import com.shayor.cadence.ui.components.pressScale
 import com.shayor.cadence.ui.theme.Cadence
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.QuestionMark
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.History
@@ -180,10 +190,6 @@ fun ColumnScope.HomeTab(
                 BatteryPanel(op, op.loading)
                 SectionLabel("Noise control")
                 NoisePanel(op.noise, vm::setNoise, op.loading)
-                op.links?.filter { it.connected }?.takeIf { it.size >= 2 }?.let { links ->
-                    SectionLabel("Audio source")
-                    SourcePanel(vm, device, links)
-                }
             } else if (device.onePlus && op.link == ControlLink.Unavailable) {
                 Spacer(Modifier.height(20.dp))
                 EmptyState(
@@ -197,8 +203,15 @@ fun ColumnScope.HomeTab(
             }
             SectionLabel("Now playing")
             PlaybackPanel(vm)
+            // Where it's playing follows what's playing; only with the buds live and two devices connected.
+            if (budsLive(device, op)) {
+                op.links?.filter { it.connected }?.takeIf { it.size >= 2 }?.let { links ->
+                    SectionLabel("Audio source", tag = "Experimental", tagIcon = Icons.Rounded.Science)
+                    SourcePanel(vm, device, links)
+                }
+            }
             SectionLabel("Check your earbuds")
-            FindPanel(vm, ready)
+            FindPanel(vm, ready, op)
         }
     }
 }
@@ -210,13 +223,12 @@ private fun BatteryPanel(op: OnePlusState, loading: Boolean) {
     val case = op.battery[Pod.Case]
     // The earbuds can't see the lid, and only report the case's charge while a bud is in it:
     // with both out, the level shown is the last one they sent.
+    // The lid itself they do give away: a bud in the case that goes quiet has had it shut on it.
     val caseNote = when {
         loading -> null
-        case == null -> "Unknown"
-        !anyBudInCase(op) -> "Last checked"
-        else -> null
+        else -> caseState(op.wear, op.shut) ?: if (case == null) "Unknown" else "Last checked"
     }
-    val shownCase = if (caseNote == "Last checked") case?.copy(charging = false) else case
+    val shownCase = if (!anyBudInCase(op)) case?.copy(charging = false) else case
     Panel(padding = 18.dp) {
         SplitDial(op, loading)
         com.shayor.cadence.ui.components.Hairline(Modifier.padding(top = 16.dp, bottom = 14.dp))
@@ -379,6 +391,9 @@ private fun StatusChip(status: String?) {
             "In case" -> Icons.Rounded.Inventory2 to c.text
             "Out" -> Icons.Rounded.BackHand to c.text
             "Last checked" -> Icons.Rounded.History to c.text
+            "Open" -> Icons.Rounded.Inventory2 to c.accent
+            "Closed" -> Icons.Rounded.Lock to c.text
+            "Empty" -> Icons.Rounded.CheckBoxOutlineBlank to c.text
             "Away" -> Icons.Rounded.LinkOff to c.textDim
             else -> Icons.Rounded.QuestionMark to c.textDim
         }
@@ -416,7 +431,8 @@ private fun CaseRow(level: Level?, note: String?, loading: Boolean, art: @Compos
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Case", style = MaterialTheme.typography.titleMedium, color = c.text, maxLines = 1)
                 Spacer(Modifier.width(10.dp))
-                StatusChip(if (charging) "Charging" else note)
+                // Where the case is, when that can be told; else whether it's charging.
+                StatusChip(if (charging && note !in CaseStates) "Charging" else note)
                 Spacer(Modifier.weight(1f))
                 if (level == null && loading) {
                     Placeholder(40.dp, 18.dp)
@@ -429,17 +445,19 @@ private fun CaseRow(level: Level?, note: String?, loading: Boolean, art: @Compos
                 }
             }
             Spacer(Modifier.height(10.dp))
-            Canvas(Modifier.fillMaxWidth().height(10.dp)) {
-                val h = 6.dp.toPx()
+            Canvas(Modifier.fillMaxWidth().height(12.dp)) {
+                // Same stroke, track, fill and tip as the earbuds' dial, laid flat.
+                val h = 11.dp.toPx()
                 val top = (size.height - h) / 2f
                 val r = androidx.compose.ui.geometry.CornerRadius(h / 2f)
                 drawRoundRect(track, Offset(0f, top), androidx.compose.ui.geometry.Size(size.width, h), r)
                 val w = size.width * fill.value
                 if (w > 0f) {
-                    drawRoundRect(Brush.horizontalGradient(listOf(tone.copy(alpha = 0.55f), tone), startX = 0f, endX = w), Offset(0f, top), androidx.compose.ui.geometry.Size(w, h), r)
-                    val tip = Offset(w - h / 2f, size.height / 2f)
-                    val glow = 0.16f * (breath?.value ?: 0.7f)
-                    drawCircle(Brush.radialGradient(listOf(tone.copy(alpha = glow), Color.Transparent), center = tip, radius = h * 1.3f), h * 1.3f, tip)
+                    drawRoundRect(Brush.horizontalGradient(listOf(tone.copy(alpha = 0.6f), tone), startX = 0f, endX = w), Offset(0f, top), androidx.compose.ui.geometry.Size(w.coerceAtLeast(h), h), r)
+                    val tip = Offset((w - h / 2f).coerceAtLeast(h / 2f), size.height / 2f)
+                    val glow = 0.18f * (breath?.value ?: 0.7f)
+                    drawCircle(Brush.radialGradient(listOf(tone.copy(alpha = glow), Color.Transparent), center = tip, radius = h * 1.15f), h * 1.15f, tip)
+                    drawCircle(Color.White.copy(alpha = 0.7f), h * 0.16f, tip)
                 }
             }
         }
@@ -467,7 +485,90 @@ private fun presence(flags: Int?): Float = when {
     else -> 1f
 }
 
+/**
+ * One earbud you can ring to find it. Idle, it shows the earbud and a Ring button. Ringing, soft
+ * rings pulse out around the earbud, it gives a small wiggle now and then, the tile takes the
+ * accent, and the button becomes Stop. The pulse and wiggle run only while it's ringing.
+ */
+@Composable
+private fun RingTile(pod: Pod, ringing: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier, blocked: String? = null, idle: String = "Ready to ring") {
+    val c = Cadence.colors
+    val haptics = LocalHapticFeedback.current
+    val on by animateFloatAsState(if (ringing) 1f else 0f, tween(260), label = "ring-on")
+    val pulse = if (ringing) {
+        rememberInfiniteTransition(label = "ring").animateFloat(0f, 1f, infiniteRepeatable(tween(1_400, easing = LinearEasing)), label = "ring-t")
+    } else null
+    val accent = c.accent
+    val shape = RoundedCornerShape(22.dp)
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    Column(
+        modifier
+            .pressScale(source)
+            .clip(shape)
+            // Raised glass like the rest of Home; the accent tint takes over while it rings.
+            .background(androidx.compose.ui.graphics.lerp(c.glassStrong, accent.copy(alpha = if (c.dark) 0.14f else 0.12f), on))
+            .border(
+                1.dp,
+                Brush.verticalGradient(listOf(androidx.compose.ui.graphics.lerp(c.rim, accent.copy(alpha = 0.5f), on), androidx.compose.ui.graphics.lerp(Color.Transparent, accent.copy(alpha = 0.25f), on))),
+                shape,
+            )
+            // Can't be rung just now (see [blocked]); one already ringing can still be stopped.
+            .graphicsLayer { alpha = if (blocked != null && !ringing) 0.5f else 1f }
+            .clickable(source, enabled = blocked == null || ringing, indication = null, role = androidx.compose.ui.semantics.Role.Button, onClickLabel = if (ringing) "Stop ringing" else "Ring") {
+                haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                onToggle()
+            }
+            .padding(vertical = 14.dp, horizontal = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier.size(84.dp).drawBehind {
+                val p = pulse?.value ?: return@drawBehind
+                // Two soft rings spreading out from the earbud, half a beat apart.
+                for (k in 0..1) {
+                    val t = (p + k * 0.5f) % 1f
+                    drawCircle(accent.copy(alpha = 0.35f * (1f - t)), radius = size.minDimension * (0.28f + 0.30f * t), style = Stroke(1.5.dp.toPx()))
+                }
+            },
+            contentAlignment = Alignment.Center,
+        ) {
+            BudArt(
+                right = pod == Pod.Right,
+                modifier = Modifier.size(width = 34.dp, height = 54.dp).graphicsLayer {
+                    val p = pulse?.value ?: return@graphicsLayer
+                    // A little ring-shake at the start of each pulse, still in between.
+                    rotationZ = if (p < 0.25f) sin(p / 0.25f * 4f * PI.toFloat()) * 7f * (1f - p / 0.25f) else 0f
+                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.2f)
+                },
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(if (pod == Pod.Left) "Left" else "Right", style = MaterialTheme.typography.titleMedium, color = c.text)
+        androidx.compose.animation.AnimatedContent(
+            targetState = if (ringing) "Ringing…" else blocked ?: idle,
+            transitionSpec = { androidx.compose.animation.fadeIn(tween(200)) togetherWith androidx.compose.animation.fadeOut(tween(120)) },
+            label = "ring-state",
+        ) { label ->
+            Text(label, style = MaterialTheme.typography.bodySmall, color = if (label == "Ringing…") accent else c.textDim)
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(
+            Modifier
+                .height(36.dp)
+                .clip(CircleShape)
+                .then(if (ringing) Modifier.background(accent) else Modifier.background(c.glassStrong))
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(if (ringing) Icons.Rounded.Stop else Icons.Rounded.NotificationsActive, null, tint = if (ringing) c.onAccent else accent, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(if (ringing) "Stop" else "Ring", style = MaterialTheme.typography.labelLarge, color = if (ringing) c.onAccent else c.text)
+        }
+    }
+}
+
 private val ChargeGreen = Color(0xFF4FC27E)
+private val CaseStates = setOf("Open", "Closed", "Empty")
 private val LowWarm = Color(0xFFD9826F)
 
 // --- Noise ----------------------------------------------------------------------------------------
@@ -549,6 +650,20 @@ private fun SourcePanel(vm: CadenceViewModel, device: AudioDevice, links: List<B
             color = c.textDim,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp),
         )
+        // Said plainly, once, where the switching happens: the earbuds don't always go along.
+        com.shayor.cadence.ui.components.Hairline(Modifier.padding(horizontal = 16.dp))
+        Row(
+            Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Icon(Icons.Rounded.Science, null, tint = c.accent, modifier = Modifier.padding(top = 1.dp).size(16.dp))
+            Spacer(Modifier.width(10.dp))
+            Text(
+                "Still being worked out. Your earbuds don't always follow a switch. If the music stays where it was, tap again, or pick the earbuds on the other device.",
+                style = MaterialTheme.typography.bodySmall,
+                color = c.textDim,
+            )
+        }
     }
 }
 
@@ -683,7 +798,7 @@ private fun RoundIcon(icon: ImageVector, label: String, onClick: () -> Unit, siz
 // --- Find -----------------------------------------------------------------------------------------
 
 @Composable
-private fun FindPanel(vm: CadenceViewModel, ready: Boolean) {
+private fun FindPanel(vm: CadenceViewModel, ready: Boolean, op: OnePlusState) {
     val c = Cadence.colors
     val finding by vm.finding.collectAsStateWithLifecycle()
     val check by vm.soundCheck.collectAsStateWithLifecycle()
@@ -711,17 +826,59 @@ private fun FindPanel(vm: CadenceViewModel, ready: Boolean) {
             CadenceButton("Play", vm::runSoundCheck, filled = false, icon = Icons.Rounded.GraphicEq, enabled = check == null)
         }
         com.shayor.cadence.ui.components.Hairline(Modifier.padding(vertical = 16.dp))
-        Text(
-            if (ready) "Ring an earbud to find it. It's loud, so take it out of your ear first."
-            else "Play a chime through whatever is connected.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = c.textDim,
-        )
+        // Each tile offers whichever way reaches its earbud just now (see ringWay), or waits.
+        val ways = listOf(Pod.Left, Pod.Right).associateWith { ringWay(op.wear, it) }
+        val worn = ready && anyInEar(op.wear)
+        if (worn) {
+            // A warning, not a block: the tiles still ring, and the ring would go off inside an ear.
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(LowWarm.copy(alpha = if (c.dark) 0.14f else 0.12f))
+                    .border(1.dp, LowWarm.copy(alpha = 0.32f), RoundedCornerShape(18.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.Hearing, null, tint = LowWarm, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text("An earbud is in your ear", style = MaterialTheme.typography.titleSmall, color = c.text)
+                    Text(
+                        "A ring now would play in your ear. It stays at your current volume while an earbud is worn.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = c.textDim,
+                    )
+                }
+            }
+        } else {
+            Text(
+                when {
+                    !ready -> "Play a chime through whatever is connected."
+                    ways.values.any { it == RingWay.InCase } && ways.values.none { it == RingWay.Chime } -> "Take an earbud out of the case to ring it."
+                    ways.values.any { it == RingWay.InCase } -> "Ring the earbud that's out to find it. The one in the case can't be rung."
+                    ways.values.any { it == RingWay.Away } && ways.values.any { it == RingWay.Chime } -> "Ring the earbud that's out to find it. The other one can't be reached just now."
+                    else -> "Ring an earbud to find it. It starts softly and swells to full volume, so keep it away from your ears."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = c.textDim,
+            )
+        }
         Spacer(Modifier.height(14.dp))
         if (ready) {
+            val ringing by vm.ringing.collectAsStateWithLifecycle()
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                CadenceButton("Ring left", { vm.ringBud(Pod.Left) }, Modifier.weight(1f), filled = false, icon = Icons.Rounded.NotificationsActive, wiggleIcon = true)
-                CadenceButton("Ring right", { vm.ringBud(Pod.Right) }, Modifier.weight(1f), filled = false, icon = Icons.Rounded.NotificationsActive, wiggleIcon = true)
+                listOf(Pod.Left, Pod.Right).forEach { pod ->
+                    RingTile(
+                        pod, pod in ringing, { vm.ringBud(pod) }, Modifier.weight(1f),
+                        blocked = when (ways[pod]) {
+                            RingWay.Away -> if (pod in op.shut) "In the closed case" else "Not connected"
+                            RingWay.InCase -> "In the case"
+                            else -> null
+                        },
+                        idle = if (budInEar(op.wear[pod])) "In your ear" else "Ready to ring",
+                    )
+                }
             }
         } else {
             CadenceButton(

@@ -139,6 +139,64 @@ data class BassWave(val min: Int, val max: Int, val level: Int)
 
 enum class Pod(val id: Int) { Left(1), Right(2), Case(3) }
 
+/** Wear flags, as the buds report them: 0x04 present, 0x01 out of the case, 0x02 in an ear. */
+fun budInEar(flags: Int?): Boolean = flags != null && flags and 0x04 != 0 && flags and 0x02 != 0
+/** In the case with the lid open (present, not out). */
+fun budInCase(flags: Int?): Boolean = flags != null && flags and 0x04 != 0 && flags and 0x01 == 0
+/** Out of the case and not being worn. */
+fun budLoose(flags: Int?): Boolean = flags != null && flags and 0x04 != 0 && flags and 0x01 != 0 && flags and 0x02 == 0
+
+/** How an earbud can be made to sound so it can be found, given where both buds are. */
+enum class RingWay {
+    /** Cadence's chime, played to that side as ordinary audio: it reaches a bud that's out of the case. */
+    Chime,
+    /** The earbuds' own find tone: only aimable while both are out; the fallback when audio isn't going to them. */
+    Tone,
+    /** In the open case: not lost, and nothing can be aimed at it (see [ringWay]). */
+    InCase,
+    /** This bud isn't reporting at all (lid shut on it, switched off, or gone). */
+    Away,
+}
+
+/**
+ * Checked on a Buds 4. Ordinary audio plays in a bud that's out of the case, on its own side, and
+ * a bud in the case stays silent to it; so the chime is the one sound that can always be aimed,
+ * and it's used wherever a bud can be rung.
+ *
+ * The earbuds' own find tone is less dependable: it lands on the bud asked for only while both
+ * buds are out of the case and neither is worn. With one in an ear it plays there. With one in the
+ * case, the buds choose which of the two sounds, whatever is asked for, and differently from one
+ * time to the next (most likely whichever bud is leading the pair, which they don't report). So a
+ * bud in the case isn't offered at all, and the tone is kept only as a fallback (see [toneAimable]).
+ */
+fun ringWay(wear: Map<Pod, Int>, pod: Pod): RingWay {
+    val mine = wear[pod]
+    return when {
+        mine == null -> RingWay.Tone // nothing read yet
+        budInCase(mine) -> RingWay.InCase
+        mine and 0x04 == 0 -> RingWay.Away
+        // Out of the case, worn or not: a worn bud can still be rung, the screen only warns (see [anyInEar]).
+        else -> RingWay.Chime
+    }
+}
+
+/** True while an earbud is being worn: ringing is still allowed, but it would sound in that ear. */
+fun anyInEar(wear: Map<Pod, Int>): Boolean = budInEar(wear[Pod.Left]) || budInEar(wear[Pod.Right])
+
+/** True while the buds' own tone would land on the bud asked for: both out, neither worn. */
+fun toneAimable(wear: Map<Pod, Int>): Boolean = budLoose(wear[Pod.Left]) && budLoose(wear[Pod.Right])
+
+/** What can be told of the case from the buds: "Open", "Closed", "Empty", or null when it can't be. */
+fun caseState(wear: Map<Pod, Int>, shut: Set<Pod>): String? {
+    val buds = listOf(Pod.Left, Pod.Right)
+    return when {
+        buds.any { budInCase(wear[it]) } -> "Open"
+        shut.isNotEmpty() -> "Closed"
+        buds.all { wear[it]?.let { f -> f and 0x04 != 0 && f and 0x01 != 0 } == true } -> "Empty"
+        else -> null
+    }
+}
+
 /**
  * One device the earbuds know (dual connection connects up to two; recently used ones stay listed
  * after they leave, with [connected] false). [here] is the link this app talks over, i.e. this

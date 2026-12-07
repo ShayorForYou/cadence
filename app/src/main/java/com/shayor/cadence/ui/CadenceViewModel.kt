@@ -29,6 +29,10 @@ import com.shayor.cadence.data.oneplus.NoiseMode
 import com.shayor.cadence.data.oneplus.OnePlusSession
 import com.shayor.cadence.data.oneplus.OnePlusState
 import com.shayor.cadence.data.oneplus.Pod
+import com.shayor.cadence.data.oneplus.RingWay
+import com.shayor.cadence.data.oneplus.budInEar
+import com.shayor.cadence.data.oneplus.ringWay
+import com.shayor.cadence.data.oneplus.toneAimable
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
@@ -250,6 +254,13 @@ class CadenceViewModel(app: Application) : AndroidViewModel(app) {
         foreground.value = visible
         // What's playing is only watched while Cadence is on screen.
         if (visible) nowPlaying.start() else nowPlaying.stop()
+        // Leaving the screen ends a ring. The chime holds the media volume at full, and it must be
+        // put back before the app can be swiped away, or the next song would start at full volume.
+        if (!visible && _ringing.value.isNotEmpty()) {
+            ringJob?.cancel()
+            if (audio.finding.value) audio.stopFind() else _ringing.value.firstOrNull()?.let(onePlus::stopRing)
+            _ringing.value = emptySet()
+        }
     }
 
     fun setNoise(mode: NoiseMode) =
@@ -305,9 +316,127 @@ class CadenceViewModel(app: Application) : AndroidViewModel(app) {
 
     fun retryControls() = onePlus.retry()
 
+    // --- Ringing an earbud to find it ---------------------------------------------------------------
+    // One earbud sounds at a time, with Cadence's chime sent to its side (see ringWay for why,
+    // and for when the buds' own tone stands in). The buds drop a tone request that arrives while
+    // a tone is sounding, but go quiet at once when asked, so a switch silences first. Nothing
+    // reports when a sound ends, so a bud counts as ringing until it's stopped here or its sound
+    // would have run out.
+
+    private val _ringing = MutableStateFlow<Set<Pod>>(emptySet())
+    /** The bud ringing right now (never more than one). */
+    val ringing: StateFlow<Set<Pod>> = _ringing.asStateFlow()
+    private var ringJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            onePlus.noiseRefused.collect {
+                notify("Noise mode didn't change", Notice.Tone.Problem, "Your earbuds only switch noise mode while you're wearing them.")
+            }
+        }
+        // A request the buds turn down: nothing new is sounding, so don't claim it is.
+        viewModelScope.launch {
+            onePlus.findRefused.collect {
+                ringJob?.cancel()
+                _ringing.value = emptySet()
+            }
+        }
+    }
+
+    // Debug builds only: `adb shell am broadcast -a com.shayor.cadence.PROBE_FIND --es hex 020102`
+    // sends those bytes to the find setter, for working out the earbuds' behaviour on hardware.
+    // Like the tiles, it won't start a sound while a bud is being worn.
+    private val probe = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
+            // `--es ring left|right`: the same as tapping that earbud's Ring tile.
+            intent.getStringExtra("ring")?.let { side ->
+                val pod = if (side == "left") Pod.Left else Pod.Right
+                android.util.Log.d("CadenceOnePlus", "probe ring=$side way=${ringWay(onePlus.state.value.wear, pod)} ringing=${_ringing.value}")
+                ringBud(pod)
+                return
+            }
+            // `--es notify <address>`: posts the earbuds' notification with sample levels, to see it without a reconnect.
+            intent.getStringExtra("notify")?.let { address ->
+                com.shayor.cadence.notify.ConnectNotifier.post(
+                    context.applicationContext, address, "OnePlus Buds 4",
+                    com.shayor.cadence.data.oneplus.OnePlusQuick.Status(
+                        mapOf(Pod.Left to com.shayor.cadence.data.oneplus.Level(82, false), Pod.Right to com.shayor.cadence.data.oneplus.Level(76, false), Pod.Case to com.shayor.cadence.data.oneplus.Level(54, true)),
+                        com.shayor.cadence.data.oneplus.NoiseMode.Adaptive,
+                    ),
+                )
+                return
+            }
+            // `--es chime on|off`: the media chime, to hear which bud plays ordinary audio.
+            intent.getStringExtra("chime")?.let { want ->
+                val a2dp = audio.hasA2dpOutput()
+                android.util.Log.d("CadenceOnePlus", "probe chime=$want a2dp=$a2dp worn=${budWorn()}")
+                if (want == "on" && a2dp && !budWorn()) audio.startFind() else audio.stopFind()
+                return
+            }
+            val bytes = intent.getStringExtra("hex")?.chunked(2)?.mapNotNull { it.toIntOrNull(16)?.toByte() }?.toByteArray() ?: return
+            if (bytes.isEmpty() || (bytes[0].toInt() != 0 && budWorn())) return
+            onePlus.probeFind(bytes)
+        }
+    }
+
+    init {
+        if (com.shayor.cadence.BuildConfig.DEBUG) {
+            androidx.core.content.ContextCompat.registerReceiver(
+                app, probe, android.content.IntentFilter("com.shayor.cadence.PROBE_FIND"),
+                androidx.core.content.ContextCompat.RECEIVER_EXPORTED,
+            )
+        }
+    }
+
+    private fun budWorn(): Boolean =
+        onePlus.state.value.wear.any { (p, flags) -> p != Pod.Case && budInEar(flags) }
+
+    init {
+        // A bud going into an ear mid-ring doesn't end it, but it stops being full volume at once.
+        viewModelScope.launch {
+            onePlus.state.collect { if (audio.finding.value && budWorn()) audio.softenFind() }
+        }
+    }
+
+    /** Sounds [pod] (silencing the other bud first if it's sounding), or stops it if it's the one sounding. */
     fun ringBud(pod: Pod) {
-        onePlus.ring(pod)
-        notify("Ringing the ${if (pod == Pod.Left) "left" else "right"} earbud")
+        val current = _ringing.value.firstOrNull()
+        val wear = onePlus.state.value.wear
+        var way = ringWay(wear, pod)
+        if (current != pod && way != RingWay.Tone && way != RingWay.Chime) return
+        // The chime needs this phone's sound to be going to the earbuds. When it isn't (the music
+        // is on another device), the buds' own tone stands in, where it can be aimed.
+        if (way == RingWay.Chime && !audio.hasA2dpOutput() && toneAimable(wear)) way = RingWay.Tone
+        ringJob?.cancel()
+        val chiming = audio.finding.value
+        if (chiming) audio.stopFind()
+        if (current == pod) {
+            if (!chiming) onePlus.stopRing(pod)
+            _ringing.value = emptySet()
+            return
+        }
+        _ringing.value = setOf(pod)
+        ringJob = viewModelScope.launch {
+            if (current != null && !chiming) {
+                onePlus.stopRing(current)
+                delay(RING_SWITCH_MS)
+            }
+            if (way == RingWay.Chime) {
+                // With a bud in an ear the chime keeps to the volume already set, not full volume.
+                val started = audio.hasA2dpOutput() && audio.startFind(right = pod == Pod.Right, loud = !budWorn())
+                if (com.shayor.cadence.BuildConfig.DEBUG) android.util.Log.d("CadenceOnePlus", "chime to $pod started=$started")
+                if (!started) {
+                    _ringing.value = emptySet()
+                    notify("Couldn't ring it", Notice.Tone.Problem, "Sound from this phone isn't going to your earbuds right now.")
+                    return@launch
+                }
+                delay(AudioController.CHIME_MS)
+            } else {
+                onePlus.ring(setOf(pod))
+                delay(RING_MS)
+            }
+            _ringing.value = emptySet()
+        }
     }
 
     fun refresh() {
@@ -524,6 +653,10 @@ class CadenceViewModel(app: Application) : AndroidViewModel(app) {
         const val KEY_MODE = "theme_mode"
         const val KEY_ACCENT = "accent"
         const val KEY_SAVED_EQ = "saved_eq"
+        /** How long a bud's find tone runs if it isn't stopped. */
+        const val RING_MS = 15_000L
+        /** The pause between silencing one bud and ringing the other, so the buds are idle again. */
+        const val RING_SWITCH_MS = 500L
         const val QUIET_CHECKS = 20
         const val QUIET_STEP_MS = 400L
         const val KEY_ALERT_VOLUME = "alert_volume"
@@ -532,6 +665,7 @@ class CadenceViewModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         restoreMedia(null)
         onePlus.stop()
+        if (com.shayor.cadence.BuildConfig.DEBUG) runCatching { getApplication<Application>().unregisterReceiver(probe) }
         scanner.stop()
         nowPlaying.stop()
         audio.stop()

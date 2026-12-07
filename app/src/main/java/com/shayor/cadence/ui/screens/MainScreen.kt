@@ -13,6 +13,21 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.withTransform
+import kotlinx.coroutines.delay
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.selection.selectable
@@ -135,7 +150,19 @@ fun MainScreen(vm: CadenceViewModel, onPair: () -> Unit, onOpenSettings: () -> U
         )
     }
 
+    // The page is drawn into a layer of its own, so the tab bar can show it again, blurred, as
+    // the frost behind its glass.
+    val backdrop = rememberBackdrop()
     Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .onGloballyPositioned { backdrop.origin = it.positionInRoot() }
+                .drawWithContent {
+                    backdrop.layer.record { this@drawWithContent.drawContent() }
+                    drawLayer(backdrop.layer)
+                },
+        ) {
         GlassBackdrop()
         Box(Modifier.fillMaxSize()) {
             AnimatedContent(
@@ -202,7 +229,8 @@ fun MainScreen(vm: CadenceViewModel, onPair: () -> Unit, onOpenSettings: () -> U
                 if (n != null) NoticeCard(n, onDismiss = vm::dismissNotice) else Box(Modifier)
             }
         }
-        CadenceNavBar(tab, onSelect = { tab = it }, modifier = Modifier.align(Alignment.BottomCenter))
+        }
+        CadenceNavBar(tab, onSelect = { tab = it }, backdrop = backdrop, modifier = Modifier.align(Alignment.BottomCenter))
     }
 }
 
@@ -382,123 +410,177 @@ private fun DeviceSheet(vm: CadenceViewModel, selected: AudioDevice?, onDismiss:
     }
 }
 
-private val NavBarHeight = 68.dp
+private val NavBarHeight = 64.dp
+
+/** The page as last drawn, and where it sits on screen, for glass that floats above it. */
+private class Backdrop(val layer: GraphicsLayer) {
+    var origin by mutableStateOf(Offset.Zero)
+}
+
+@Composable
+private fun rememberBackdrop(): Backdrop {
+    val layer = rememberGraphicsLayer()
+    return remember(layer) { Backdrop(layer) }
+}
 
 /**
- * The floating glass tab bar. Every tab always shows its icon and name. The chosen tab sits in a
- * bead of glassy liquid that flows to the next tab like a droplet: its leading edge races ahead,
- * the tail follows, and it thins as it stretches. When it lands, one ripple ring spreads and fades.
- * All of it is drawn behind the row from three Animatables, so a change costs a redraw per frame
- * for about half a second and nothing once it rests.
+ * The floating tab bar: a capsule of frosted glass, lit from behind. The page behind it shows
+ * through blurred (a live blur needs Android 12; older phones get the same capsule in solid
+ * glass), under a thin tint and a light rim. Every tab keeps its icon and name.
+ *
+ * The chosen tab has no container. A pool of accent light glows up through the frost beneath it,
+ * brightest in a small soft core on the bar's lower edge, like a lamp under the glass. Moving to
+ * another tab, the light travels there: its leading edge goes first, the tail follows, so the
+ * glow smears across the bar and gathers again, and the light blooms once as it
+ * lands. A tab dips under the finger. All of the motion is drawn from three Animatables read in
+ * the draw phase: a change costs a redraw per frame for about half a second and nothing at rest.
  */
 @Composable
-private fun CadenceNavBar(current: Tab, onSelect: (Tab) -> Unit, modifier: Modifier = Modifier) {
+private fun CadenceNavBar(current: Tab, onSelect: (Tab) -> Unit, backdrop: Backdrop, modifier: Modifier = Modifier) {
     val c = Cadence.colors
     val haptics = LocalHapticFeedback.current
     val tabs = Tab.entries
     val index = tabs.indexOf(current)
     val lead = remember { Animatable(index.toFloat()) }
     val tail = remember { Animatable(index.toFloat()) }
-    val ring = remember { Animatable(1f) }
+    val bloom = remember { Animatable(0f) }
     LaunchedEffect(index) {
-        launch { lead.animateTo(index.toFloat(), spring(dampingRatio = 0.78f, stiffness = 520f)) }
+        if (lead.targetValue == index.toFloat() && tail.targetValue == index.toFloat()) return@LaunchedEffect
+        launch { lead.animateTo(index.toFloat(), spring(dampingRatio = 0.82f, stiffness = 480f)) }
+        launch { tail.animateTo(index.toFloat(), spring(dampingRatio = 0.9f, stiffness = 190f)) }
         launch {
-            tail.animateTo(index.toFloat(), spring(dampingRatio = 0.86f, stiffness = 160f))
-            ring.snapTo(0f)
-            ring.animateTo(1f, tween(650, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
+            delay(140)
+            bloom.snapTo(1f)
+            bloom.animateTo(0f, tween(700, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
         }
     }
     val shape = RoundedCornerShape(NavBarHeight / 2)
-    val liquidTop = c.accent.copy(alpha = if (c.dark) 0.34f else 0.26f)
-    val liquidBottom = c.accent.copy(alpha = if (c.dark) 0.16f else 0.12f)
-    val ringColor = c.accent
+    val frosted = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+    val tint = if (frosted) c.glassFloat.copy(alpha = if (c.dark) 0.62f else 0.66f) else c.glassFloat
+    val glowCore = c.accent.copy(alpha = if (c.dark) 0.24f else 0.18f)
+    val glowEdge = c.accent.copy(alpha = if (c.dark) 0.07f else 0.06f)
+    val lamp = (if (c.dark) lerp(c.accent, Color.White, 0.35f) else c.accent).copy(alpha = if (c.dark) 0.36f else 0.30f)
+    var barOrigin by remember { mutableStateOf(Offset.Zero) }
     Box(
         modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
+            .padding(start = 24.dp, end = 24.dp, bottom = 12.dp),
     ) {
-        Row(
+        Box(
             Modifier
                 .fillMaxWidth()
                 .height(NavBarHeight)
-                .glass(shape, fill = c.glassFloat, elevation = 10.dp)
-                // Light themes: a fine dark hairline, so the bar never melts into a white card.
-                .then(if (c.dark) Modifier else Modifier.border(1.dp, Color.Black.copy(alpha = 0.07f), shape))
-                .drawBehind {
-                    val inset = 6.dp.toPx()
-                    val slot = (size.width - inset * 2) / tabs.size
-                    fun cx(p: Float) = inset + slot * (p + 0.5f)
-                    val a = cx(minOf(lead.value, tail.value))
-                    val b = cx(maxOf(lead.value, tail.value))
-                    val baseW = 56.dp.toPx()
-                    val baseH = 32.dp.toPx()
-                    // Stretched across tabs, the bead thins, as a droplet would.
-                    val stretch = ((b - a) / slot).coerceIn(0f, 1f)
-                    val h = baseH * (1f - 0.3f * stretch)
-                    val iconY = 23.dp.toPx()
-                    val topLeft = Offset(a - baseW / 2f, iconY - h / 2f)
-                    val beadSize = Size(b - a + baseW, h)
-                    val r = CornerRadius(h / 2f)
-                    drawRoundRect(Brush.verticalGradient(listOf(liquidTop, liquidBottom), startY = topLeft.y, endY = topLeft.y + h), topLeft, beadSize, r)
-                    // A glint along the bead's upper half, like light on a drop of water.
-                    drawRoundRect(
-                        Brush.verticalGradient(listOf(Color.White.copy(alpha = if (c.dark) 0.14f else 0.35f), Color.Transparent), startY = topLeft.y, endY = topLeft.y + h * 0.6f),
-                        topLeft + Offset(4.dp.toPx(), 2.dp.toPx()), Size(beadSize.width - 8.dp.toPx(), h * 0.5f), CornerRadius(h / 3f),
-                    )
-                    // The landing ripple: one ring spreading from the bead and fading.
-                    val rp = ring.value
-                    if (rp < 1f) {
-                        val grow = 12.dp.toPx() * rp
-                        val c0 = cx(index.toFloat())
-                        drawRoundRect(
-                            ringColor.copy(alpha = 0.45f * (1f - rp)),
-                            Offset(c0 - baseW / 2f - grow, iconY - baseH / 2f - grow),
-                            Size(baseW + grow * 2, baseH + grow * 2),
-                            CornerRadius(baseH / 2f + grow),
-                            style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()),
+                .shadow(14.dp, shape, clip = false, ambientColor = c.shadow, spotColor = c.shadow)
+                .clip(shape)
+                .onGloballyPositioned { barOrigin = it.positionInRoot() },
+        ) {
+            if (frosted) {
+                val radius = with(LocalDensity.current) { 26.dp.toPx() }
+                val blur = remember(radius) { BlurEffect(radius, radius, TileMode.Clamp) }
+                // The page, drawn again in the bar's place and blurred: the frost.
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .graphicsLayer { renderEffect = blur; clip = true }
+                        .drawBehind {
+                            val shift = backdrop.origin - barOrigin
+                            translate(shift.x, shift.y) { drawLayer(backdrop.layer) }
+                        },
+                )
+            }
+            Row(
+                Modifier
+                    .fillMaxSize()
+                    .glass(shape, fill = tint)
+                    // Light themes: a fine dark hairline, so the bar never melts into a white card.
+                    .then(if (c.dark) Modifier else Modifier.border(1.dp, Color.Black.copy(alpha = 0.06f), shape))
+                    .drawBehind {
+                        val inset = 6.dp.toPx()
+                        val slot = (size.width - inset * 2) / tabs.size
+                        fun cx(p: Float) = inset + slot * (p + 0.5f)
+                        val a = cx(minOf(lead.value, tail.value))
+                        val b = cx(maxOf(lead.value, tail.value))
+                        val mid = (a + b) / 2f
+                        val span = b - a
+                        val lift = bloom.value
+                        // The pool of light: an ellipse rising from the bar's lower edge, wider
+                        // while the light is spread between two tabs, brighter for a beat on landing.
+                        val ry = size.height * (1.05f + 0.12f * lift)
+                        val rx = slot * 0.66f + span / 2f
+                        val source = Offset(mid, size.height * 1.04f)
+                        withTransform({ scale(rx / ry, 1f, source) }) {
+                            drawCircle(
+                                Brush.radialGradient(
+                                    0f to glowCore,
+                                    0.45f to glowEdge,
+                                    1f to Color.Transparent,
+                                    center = source,
+                                    radius = ry,
+                                ),
+                                ry, source,
+                                alpha = ((1f + 0.3f * lift) * (1f - 0.25f * (span / slot).coerceIn(0f, 1f))).coerceIn(0f, 1f),
+                            )
+                        }
+                        // The lamp itself: a small bright core on the lower edge, soft all round,
+                        // so the light has a source without any hard shape.
+                        val coreY = 12.dp.toPx() * (1f + 0.2f * lift)
+                        val coreX = 26.dp.toPx() + span / 2f
+                        val edge = Offset(mid, size.height)
+                        withTransform({ scale(coreX / coreY, 1f, edge) }) {
+                            drawCircle(
+                                Brush.radialGradient(
+                                    0f to lamp,
+                                    0.5f to lamp.copy(alpha = lamp.alpha * 0.3f),
+                                    1f to Color.Transparent,
+                                    center = edge,
+                                    radius = coreY,
+                                ),
+                                coreY, edge,
+                            )
+                        }
+                    }
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                tabs.forEach { t ->
+                    val selected = t == current
+                    val on by animateFloatAsState(if (selected) 1f else 0f, tween(240), label = "tab-on")
+                    val source = remember { MutableInteractionSource() }
+                    val pressed by source.collectIsPressedAsState()
+                    val press by animateFloatAsState(if (pressed) 0.9f else 1f, spring(dampingRatio = 0.6f, stiffness = 600f), label = "tab-press")
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .selectable(selected, interactionSource = source, indication = null, role = Role.Tab) {
+                                if (!selected) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                onSelect(t)
+                            }
+                            .graphicsLayer {
+                                // Dips under the finger; the chosen tab stands a touch taller.
+                                val scale = press * (0.96f + 0.04f * on)
+                                scaleX = scale
+                                scaleY = scale
+                            }
+                            // A little room for the light's source on the lower edge.
+                            .padding(bottom = 2.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        // Icon and name sit close together, centred in the bar.
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(t.icon, null, tint = lerp(c.textDim, c.accent, on), modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.height(1.dp))
+                        Text(
+                            t.title,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = androidx.compose.ui.text.font.FontWeight(if (selected) 600 else 500),
+                                letterSpacing = 0.2.sp,
+                            ),
+                            color = lerp(c.textDim, c.text, on),
+                            maxLines = 1,
                         )
                     }
-                }
-                .padding(horizontal = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            tabs.forEach { t ->
-                val selected = t == current
-                val on by animateFloatAsState(if (selected) 1f else 0f, tween(220), label = "tab-on")
-                val bounce = remember { Animatable(1f) }
-                LaunchedEffect(selected) {
-                    if (selected) {
-                        bounce.snapTo(0.82f)
-                        bounce.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 520f))
-                    }
-                }
-                val tint = lerp(c.textDim, c.accent, on)
-                Column(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .selectable(selected, interactionSource = null, indication = null, role = Role.Tab) {
-                            if (!selected) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                            onSelect(t)
-                        },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Spacer(Modifier.height(12.dp))
-                    Icon(
-                        t.icon, null, tint = tint,
-                        modifier = Modifier.size(22.dp).graphicsLayer { scaleX = bounce.value; scaleY = bounce.value },
-                    )
-                    Spacer(Modifier.height(9.dp))
-                    Text(
-                        t.title,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = androidx.compose.ui.text.font.FontWeight(if (selected) 700 else 500),
-                            letterSpacing = 0.2.sp,
-                        ),
-                        color = lerp(c.textDim, c.text, on),
-                        maxLines = 1,
-                    )
                 }
             }
         }

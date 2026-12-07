@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Behind the noise mode that's on, in the earbuds' notification; tinted to the accent in code (Android 12+). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+    <solid android:color="#FF808080" />
+</shape>

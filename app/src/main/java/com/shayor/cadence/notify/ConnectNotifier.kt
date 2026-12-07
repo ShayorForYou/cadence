@@ -24,14 +24,43 @@ import com.shayor.cadence.ui.theme.Accents
 import com.shayor.cadence.ui.theme.buildColors
 
 /**
- * The short summary shown when the earbuds connect: battery for each earbud and the case, and
- * the current noise mode. It dismisses itself after a few seconds; nothing keeps running in the
- * background.
+ * The earbuds' notification. It appears when they connect, with battery for each earbud and the
+ * case, and stays until it's swiped away or they disconnect. Its four noise buttons change the
+ * mode on the spot (see [BudsActionReceiver]). It is an ordinary notification: nothing keeps
+ * running behind it, so what it shows is as of the last connect or tap.
  */
 object ConnectNotifier {
     const val CHANNEL = "connect_summary"
     const val KEY_ENABLED = "connect_notice"
-    private const val TIMEOUT_MS = 12_000L
+    const val ACTION_MODE = "com.shayor.cadence.notify.SET_MODE"
+    const val EXTRA_ADDRESS = "address"
+    const val EXTRA_MODE = "mode"
+
+    /** What the notification last showed for a pair of earbuds, kept so a tap can redraw it. */
+    data class Shown(val name: String, val status: OnePlusQuick.Status)
+
+    private fun key(address: String) = "notif_shown_$address"
+
+    private fun remember(context: Context, address: String, name: String, status: OnePlusQuick.Status) {
+        fun level(pod: Pod) = status.battery[pod]?.let { "${it.percent}:${if (it.charging) 1 else 0}" } ?: "-"
+        val line = listOf(level(Pod.Left), level(Pod.Right), level(Pod.Case), status.noise?.name ?: "-", name).joinToString("|")
+        context.getSharedPreferences("cadence", Context.MODE_PRIVATE).edit().putString(key(address), line).apply()
+    }
+
+    fun shown(context: Context, address: String): Shown? {
+        val line = context.getSharedPreferences("cadence", Context.MODE_PRIVATE).getString(key(address), null) ?: return null
+        val parts = line.split("|", limit = 5)
+        if (parts.size < 5) return null
+        fun level(text: String) = text.split(":").takeIf { it.size == 2 }
+            ?.let { (p, c) -> p.toIntOrNull()?.let { com.shayor.cadence.data.oneplus.Level(it, c == "1") } }
+        val battery = listOf(Pod.Left, Pod.Right, Pod.Case).zip(parts.take(3)).mapNotNull { (pod, t) -> level(t)?.let { pod to it } }.toMap()
+        return Shown(parts[4], OnePlusQuick.Status(battery, NoiseMode.entries.firstOrNull { it.name == parts[3] }))
+    }
+
+    /** Takes the notification down (the earbuds disconnected). */
+    fun cancel(context: Context, address: String) {
+        NotificationManagerCompat.from(context).cancel(id(address))
+    }
 
     private fun NoiseMode.notifIcon() = when (this) {
         NoiseMode.Cancelling -> R.drawable.ic_mode_anc
@@ -55,8 +84,8 @@ object ConnectNotifier {
         val nm = context.getSystemService(NotificationManager::class.java) ?: return
         // Re-creating an existing channel only updates its name and description, never the user's choices.
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL, "When earbuds connect", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "A short summary of battery and noise mode."
+            NotificationChannel(CHANNEL, "Connected earbuds", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "Battery and noise control while your earbuds are connected."
                 setSound(null, null)
                 enableVibration(false)
                 setShowBadge(false)
@@ -65,16 +94,25 @@ object ConnectNotifier {
     }
 
     private fun id(address: String) = 4200 + (address.hashCode() and 0xFFF)
+    /** Icon colour for a mode that isn't on: readable on a light or a dark shade. */
+    private const val QUIET = 0xFF8A9096.toInt()
 
     @android.annotation.SuppressLint("MissingPermission") // canPost() is checked first.
-    fun post(context: Context, address: String, name: String, status: OnePlusQuick.Status) {
+    /**
+     * Shows (or redraws) the notification. [working] marks a tap still on its way to the earbuds;
+     * [note] is a line under the noise buttons saying why one didn't take.
+     */
+    fun post(context: Context, address: String, name: String, status: OnePlusQuick.Status, note: String? = null, working: Boolean = false) {
         if (!canPost(context)) return
         ensureChannel(context)
+        remember(context, address, name, status)
         // The accent tuned for the shade's light or dark look, exactly as the app does.
         val night = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
             android.content.res.Configuration.UI_MODE_NIGHT_YES
         val picked = context.getSharedPreferences("cadence", Context.MODE_PRIVATE).getInt("accent", Accents.Default.toArgb())
-        val accent = buildColors(androidx.compose.ui.graphics.Color(picked), night).accent.toArgb()
+        val colors = buildColors(androidx.compose.ui.graphics.Color(picked), night)
+        val accent = colors.accent.toArgb()
+        val onAccent = colors.onAccent.toArgb()
 
         val left = status.battery[Pod.Left]
         val right = status.battery[Pod.Right]
@@ -103,20 +141,41 @@ object ConnectNotifier {
             } else {
                 setViewVisibility(R.id.case_col, View.GONE)
             }
-            // Noise control is shown, not offered: the earbuds take changes from one app at a time,
-            // so the mode is changed in Cadence, not from the shade.
-            val mode = status.noise
-            if (mode == null) {
-                setViewVisibility(R.id.mode_row, View.GONE)
-            } else {
-                setViewVisibility(R.id.mode_row, View.VISIBLE)
-                setImageViewResource(R.id.mode_icon, mode.notifIcon())
-                setInt(R.id.mode_icon, "setColorFilter", accent)
+            // Noise control: four buttons, the current (or just-tapped) mode filled with the accent.
+            val modes = listOf(
+                Triple(NoiseMode.Cancelling, R.id.mode_anc, R.id.mode_anc_icon to R.id.mode_anc_label),
+                Triple(NoiseMode.Adaptive, R.id.mode_adaptive, R.id.mode_adaptive_icon to R.id.mode_adaptive_label),
+                Triple(NoiseMode.Transparency, R.id.mode_transparency, R.id.mode_transparency_icon to R.id.mode_transparency_label),
+                Triple(NoiseMode.Off, R.id.mode_off, R.id.mode_off_icon to R.id.mode_off_label),
+            )
+            for ((mode, button, parts) in modes) {
+                val (icon, label) = parts
+                val current = mode == status.noise
+                setTextViewText(label, shortName(mode))
                 if (Build.VERSION.SDK_INT >= 31) {
-                    setColorStateList(R.id.mode_icon, "setBackgroundTintList", ColorStateList.valueOf((accent and 0x00FFFFFF) or 0x2E000000))
+                    // A filled accent disc for the current mode; a quiet grey one for the rest.
+                    setInt(icon, "setBackgroundResource", if (current) R.drawable.notif_mode_bg_on else R.drawable.notif_mode_bg)
+                    setColorStateList(icon, "setBackgroundTintList", if (current) ColorStateList.valueOf(accent) else null)
+                    setInt(icon, "setColorFilter", if (current) onAccent else QUIET)
+                } else {
+                    setInt(icon, "setColorFilter", if (current) accent else QUIET)
                 }
-                setTextViewText(R.id.mode_value, shortName(mode))
-                setContentDescription(R.id.mode_row, "Noise control: ${mode.title}")
+                setContentDescription(button, mode.title + if (current) ", on" else "")
+                setOnClickPendingIntent(
+                    button,
+                    PendingIntent.getBroadcast(
+                        context, (address + mode.name).hashCode(),
+                        Intent(context, BudsActionReceiver::class.java).setAction(ACTION_MODE)
+                            .putExtra(EXTRA_ADDRESS, address).putExtra(EXTRA_MODE, mode.name),
+                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                    ),
+                )
+            }
+            if (note == null) {
+                setViewVisibility(R.id.mode_note, View.GONE)
+            } else {
+                setViewVisibility(R.id.mode_note, View.VISIBLE)
+                setTextViewText(R.id.mode_note, note)
             }
             if (Build.VERSION.SDK_INT >= 31) {
                 val tint = ColorStateList.valueOf(accent)
@@ -136,14 +195,15 @@ object ConnectNotifier {
             .setColor(accent)
             .setContentTitle(name)
             .setContentText(summary)
-            .setSubText("Connected")
+            .setSubText(if (working) "Switching…" else if (note != null) "Not changed" else "Connected")
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())
             .setCustomBigContentView(big)
             .setContentIntent(open)
             .setSilent(true)
             .setOnlyAlertOnce(true)
-            .setAutoCancel(true)
-            .setTimeoutAfter(TIMEOUT_MS)
+            // Stays until it's swiped away (or the earbuds leave); opening Cadence from it keeps it.
+            .setAutoCancel(false)
+            .setOngoing(false)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
         NotificationManagerCompat.from(context).notify(id(address), builder.build())
     }

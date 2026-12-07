@@ -189,4 +189,55 @@ class OnePlusProtocolTest {
         val body = bytes(0x02, 0x27, 0x88, 0x49, 0x06, 0x83, 0x9c, 0x09, 0x02, 0x01, 0x02, 0x41, 0x42, 0x01, 0x02)
         assertEquals(listOf(BudsLink("9C:83:06:49:88:27", "AB", 0x09, here = true)), OnePlusProtocol.parseDevices(body, 0))
     }
+
+    // Wear flags as seen on a Buds 4: 04 in the open case, 05 out, 07 in an ear, 00 lid shut on it.
+
+    @Test fun bothOutChimeAndCanFallBackOnTheTone() {
+        val wear = mapOf(Pod.Left to 0x05, Pod.Right to 0x05)
+        assertEquals(RingWay.Chime, ringWay(wear, Pod.Left))
+        assertEquals(RingWay.Chime, ringWay(wear, Pod.Right))
+        assertEquals(true, toneAimable(wear))
+        assertEquals(false, toneAimable(mapOf(Pod.Left to 0x04, Pod.Right to 0x05)))
+        assertEquals(false, toneAimable(mapOf(Pod.Left to 0x00, Pod.Right to 0x05)))
+    }
+
+    @Test fun aWornBudCanStillBeRung() {
+        val wear = mapOf(Pod.Left to 0x04, Pod.Right to 0x07)
+        assertEquals(RingWay.InCase, ringWay(wear, Pod.Left))
+        assertEquals(RingWay.Chime, ringWay(wear, Pod.Right))
+        assertEquals(true, anyInEar(wear))
+        assertEquals(false, anyInEar(mapOf(Pod.Left to 0x05, Pod.Right to 0x05)))
+    }
+
+    @Test fun oneInTheOpenCaseChimesTheOtherAndWaitsItself() {
+        val wear = mapOf(Pod.Left to 0x04, Pod.Right to 0x05)
+        assertEquals(RingWay.InCase, ringWay(wear, Pod.Left))
+        assertEquals(RingWay.Chime, ringWay(wear, Pod.Right))
+    }
+
+    @Test fun lidShutChimesTheOneOutside() {
+        val wear = mapOf(Pod.Left to 0x00, Pod.Right to 0x05)
+        assertEquals(RingWay.Away, ringWay(wear, Pod.Left))
+        assertEquals(RingWay.Chime, ringWay(wear, Pod.Right))
+    }
+
+    @Test fun bothInTheOpenCaseWait() {
+        val wear = mapOf(Pod.Left to 0x04, Pod.Right to 0x04)
+        assertEquals(RingWay.InCase, ringWay(wear, Pod.Left))
+        assertEquals(RingWay.InCase, ringWay(wear, Pod.Right))
+    }
+
+    @Test fun nothingReadYetStillOffersTheTone() {
+        assertEquals(RingWay.Tone, ringWay(emptyMap(), Pod.Left))
+    }
+
+    @Test fun caseStateFollowsTheBuds() {
+        assertEquals("Open", caseState(mapOf(Pod.Left to 0x04, Pod.Right to 0x05), emptySet()))
+        assertEquals("Open", caseState(mapOf(Pod.Left to 0x04, Pod.Right to 0x07), emptySet()))
+        assertEquals("Closed", caseState(mapOf(Pod.Left to 0x00, Pod.Right to 0x05), setOf(Pod.Left)))
+        assertEquals("Empty", caseState(mapOf(Pod.Left to 0x05, Pod.Right to 0x07), emptySet()))
+        // A bud that isn't reporting, with no sign it was just in the case: can't tell.
+        assertNull(caseState(mapOf(Pod.Left to 0x00, Pod.Right to 0x05), emptySet()))
+        assertNull(caseState(emptyMap(), emptySet()))
+    }
 }

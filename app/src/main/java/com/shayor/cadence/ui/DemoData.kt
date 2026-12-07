@@ -26,7 +26,8 @@ internal object DemoData {
     val onePlus = OnePlusState(
         link = ControlLink.Ready,
         battery = mapOf(Pod.Left to Level(84, false), Pod.Right to Level(79, false), Pod.Case to Level(56, true)),
-        wear = mapOf(Pod.Left to 0x07, Pod.Right to 0x07),
+        // Both out of the case and not worn, so the find tiles show ready to ring.
+        wear = mapOf(Pod.Left to 0x05, Pod.Right to 0x05),
         noise = NoiseMode.Adaptive,
         links = listOf(
             BudsLink("00:11:22:33:44:10", "Pixel 9", 0x09, here = true),

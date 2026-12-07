@@ -247,7 +247,7 @@ private fun NotificationsPanel(vm: CadenceViewModel) {
     }
     Panel(padding = 16.dp) {
         SwitchRow(
-            title = "Summary when earbuds connect",
+            title = "Earbuds in your notifications",
             checked = wanted && allowed,
             onChange = { on ->
                 if (on && !allowed && Build.VERSION.SDK_INT >= 33) {
@@ -256,7 +256,7 @@ private fun NotificationsPanel(vm: CadenceViewModel) {
                     vm.setConnectNotice(on)
                 }
             },
-            caption = "Battery and noise mode for a few seconds, then it tidies itself away.",
+            caption = "Battery and noise control while they're connected. Swipe it away any time; nothing runs in the background.",
             icon = Icons.Rounded.NotificationsActive,
         )
     }

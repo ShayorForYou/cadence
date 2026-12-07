@@ -42,14 +42,19 @@
             </intent-filter>
         </service>
 
-        <!-- Earbuds connected: Bluetooth connection broadcasts still reach apps that aren't running. -->
+        <!-- Earbuds connected or gone: Bluetooth connection broadcasts still reach apps that aren't running. -->
         <receiver
             android:name=".notify.BudsEventReceiver"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.bluetooth.device.action.ACL_CONNECTED" />
+                <action android:name="android.bluetooth.device.action.ACL_DISCONNECTED" />
                 <action android:name="android.bluetooth.a2dp.profile.action.CONNECTION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
+        <!-- A button on the earbuds' notification: one short exchange with the earbuds, then done. -->
+        <receiver
+            android:name=".notify.BudsActionReceiver"
+            android:exported="false" />
     </application>
 </manifest>

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Expanded connect summary: each earbud and the case with its artwork, level and a slim bar. -->
+<!-- The earbuds' notification, expanded: each earbud and the case with level and a slim bar, then the noise modes. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -104,41 +104,134 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- The current noise mode, shown, not offered: icon in a soft accent circle, then its name. -->
+    <!-- Noise control: the four modes as buttons, the current one filled with the accent. -->
     <LinearLayout
         android:id="@+id/mode_row"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="14dp"
-        android:gravity="center_vertical"
         android:orientation="horizontal">
-        <ImageView
-            android:id="@+id/mode_icon"
-            android:layout_width="34dp"
-            android:layout_height="34dp"
-            android:background="@drawable/notif_mode_bg"
-            android:importantForAccessibility="no"
-            android:padding="8dp"
-            android:scaleType="fitCenter" />
         <LinearLayout
+            android:id="@+id/mode_anc"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:layout_marginStart="12dp"
-            android:orientation="vertical">
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp">
+            <ImageView
+                android:id="@+id/mode_anc_icon"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@drawable/notif_mode_bg"
+                android:importantForAccessibility="no"
+                android:padding="10dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_mode_anc" />
             <TextView
-                android:id="@+id/mode_label"
+                android:id="@+id/mode_anc_label"
                 style="@android:style/TextAppearance.Material.Notification.Info"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Noise control" />
+                android:layout_marginTop="5dp"
+                android:maxLines="1"
+                android:text="ANC on"
+                android:textSize="11sp" />
+        </LinearLayout>
+        <LinearLayout
+            android:id="@+id/mode_adaptive"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp">
+            <ImageView
+                android:id="@+id/mode_adaptive_icon"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@drawable/notif_mode_bg"
+                android:importantForAccessibility="no"
+                android:padding="10dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_mode_adaptive" />
             <TextView
-                android:id="@+id/mode_value"
-                style="@android:style/TextAppearance.Material.Notification.Title"
+                android:id="@+id/mode_adaptive_label"
+                style="@android:style/TextAppearance.Material.Notification.Info"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="5dp"
                 android:maxLines="1"
-                android:textSize="14sp" />
+                android:text="Adaptive"
+                android:textSize="11sp" />
+        </LinearLayout>
+        <LinearLayout
+            android:id="@+id/mode_transparency"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp">
+            <ImageView
+                android:id="@+id/mode_transparency_icon"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@drawable/notif_mode_bg"
+                android:importantForAccessibility="no"
+                android:padding="10dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_mode_transparency" />
+            <TextView
+                android:id="@+id/mode_transparency_label"
+                style="@android:style/TextAppearance.Material.Notification.Info"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="5dp"
+                android:maxLines="1"
+                android:text="Transparency"
+                android:textSize="11sp" />
+        </LinearLayout>
+        <LinearLayout
+            android:id="@+id/mode_off"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingTop="2dp"
+            android:paddingBottom="2dp">
+            <ImageView
+                android:id="@+id/mode_off_icon"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="@drawable/notif_mode_bg"
+                android:importantForAccessibility="no"
+                android:padding="10dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_mode_off" />
+            <TextView
+                android:id="@+id/mode_off_label"
+                style="@android:style/TextAppearance.Material.Notification.Info"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="5dp"
+                android:maxLines="1"
+                android:text="ANC off"
+                android:textSize="11sp" />
         </LinearLayout>
     </LinearLayout>
+
+    <!-- What a tap is doing, or why it didn't take. -->
+    <TextView
+        android:id="@+id/mode_note"
+        style="@android:style/TextAppearance.Material.Notification.Info"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:gravity="center_horizontal"
+        android:visibility="gone" />
 </LinearLayout>

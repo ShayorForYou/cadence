@@ -21,6 +21,9 @@ object OnePlusQuick {
 
     data class Status(val battery: Map<Pod, Level>, val noise: NoiseMode?)
 
+    /** What a mode change came to: [status] is what the buds report afterwards; [took] is false when they kept their old mode. */
+    data class Change(val status: Status, val took: Boolean)
+
     /** Battery and noise mode, or null if the buds didn't answer in time. */
     suspend fun read(device: BluetoothDevice): Status? = withLink(device) { socket ->
         val out = socket.outputStream
@@ -78,6 +81,63 @@ object OnePlusQuick {
         acked
     } ?: false
 
+    /**
+     * Sets the noise mode and reads battery and mode back, all in one short link, so the
+     * notification can show what the buds actually did (they turn a change down while they aren't
+     * being worn). Null if they didn't answer in time.
+     */
+    suspend fun setNoiseAndRead(device: BluetoothDevice, mode: NoiseMode): Change? = withLink(device) { socket ->
+        val out = socket.outputStream
+        val input = socket.inputStream
+        out.write(OnePlusProtocol.HELLO)
+        out.flush()
+        delay(150)
+        out.write(
+            OnePlusProtocol.encode(
+                OnePlusProtocol.S_ANC, OnePlusProtocol.T_SET, 0x33,
+                bytes(0x01, 0x01, mode.raw and 0xFF, mode.raw shr 8 and 0xFF),
+            ),
+        )
+        out.flush()
+        val decoder = OnePlusProtocol.Decoder()
+        val buffer = ByteArray(1024)
+        // The ack only says the request arrived (its first byte isn't a dependable verdict for this
+        // setter), so what counts is the mode read back afterwards.
+        var acked = false
+        while (!acked) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            decoder.feed(buffer, n) { f ->
+                if (f.cmd == OnePlusProtocol.S_ANC && f.type == OnePlusProtocol.T_SET_ACK) {
+                    acked = true
+                    if (com.shayor.cadence.BuildConfig.DEBUG) android.util.Log.d("CadenceOnePlus", "quick set ${mode.name} ack=" + f.payload.joinToString("") { "%02x".format(it) })
+                }
+            }
+        }
+        if (!acked) return@withLink null
+        delay(350) // give the buds a moment to switch before asking
+        out.write(OnePlusProtocol.encode(OnePlusProtocol.C_BATTERY, OnePlusProtocol.T_REQUEST, 0x34))
+        out.write(OnePlusProtocol.encode(OnePlusProtocol.C_ANC, OnePlusProtocol.T_REQUEST, 0x35, bytes(0x01, 0x01)))
+        out.flush()
+        var battery: Map<Pod, Level>? = null
+        var noise: NoiseMode? = null
+        var ancSeen = false
+        while (battery == null || !ancSeen) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            decoder.feed(buffer, n) { f ->
+                if (f.type == OnePlusProtocol.T_REPLY && f.payload.firstOrNull()?.toInt() == 0) {
+                    when (f.cmd) {
+                        OnePlusProtocol.C_BATTERY -> battery = OnePlusProtocol.parseLevels(f.payload, 1)
+                        OnePlusProtocol.C_ANC -> { noise = OnePlusProtocol.parseAnc(f.payload, 1); ancSeen = true }
+                    }
+                }
+            }
+        }
+        if (com.shayor.cadence.BuildConfig.DEBUG) android.util.Log.d("CadenceOnePlus", "quick read back noise=$noise battery=${battery != null}")
+        battery?.let { Change(Status(it, noise ?: mode), noise == null || noise == mode) }
+    }
+
     private suspend fun <T> withLink(device: BluetoothDevice, block: suspend (BluetoothSocket) -> T): T? =
         withContext(Dispatchers.IO) {
             val socket = runCatching { device.createRfcommSocketToServiceRecord(OnePlusProtocol.CONTROL_UUID) }
@@ -88,7 +148,8 @@ object OnePlusQuick {
                 try {
                     socket.connect()
                     block(socket)
-                } catch (_: IOException) {
+                } catch (e: IOException) {
+                    if (com.shayor.cadence.BuildConfig.DEBUG) android.util.Log.d("CadenceOnePlus", "quick link failed: $e")
                     null
                 } finally {
                     watchdog.cancel()

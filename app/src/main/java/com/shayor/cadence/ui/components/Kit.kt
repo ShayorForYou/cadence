@@ -132,15 +132,45 @@ fun Panel(
     )
 }
 
-/** Quiet heading above a panel. */
+/** Quiet heading above a panel, with an optional small [tag] beside it (see [Tag]). */
 @Composable
-fun SectionLabel(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text,
-        style = MaterialTheme.typography.labelMedium,
-        color = Cadence.colors.textDim,
-        modifier = modifier.reveal().padding(start = 6.dp, top = 22.dp, bottom = 10.dp),
-    )
+fun SectionLabel(text: String, modifier: Modifier = Modifier, tag: String? = null, tagIcon: ImageVector? = null) {
+    Row(
+        modifier.reveal().padding(start = 6.dp, top = 22.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, style = MaterialTheme.typography.labelMedium, color = Cadence.colors.textDim)
+        if (tag != null) {
+            Spacer(Modifier.width(8.dp))
+            Tag(tag, tagIcon)
+        }
+    }
+}
+
+/** A fine outlined pill for a short qualifier such as "Experimental": present, never loud. */
+@Composable
+fun Tag(text: String, icon: ImageVector? = null, modifier: Modifier = Modifier) {
+    val c = Cadence.colors
+    Row(
+        modifier
+            .height(20.dp)
+            .clip(CircleShape)
+            .background(c.accent.copy(alpha = if (c.dark) 0.10f else 0.08f))
+            .border(1.dp, c.accent.copy(alpha = 0.30f), CircleShape)
+            .padding(start = if (icon != null) 6.dp else 8.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(icon, null, tint = c.accent, modifier = Modifier.size(12.dp))
+            Spacer(Modifier.width(4.dp))
+        }
+        Text(
+            text,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, letterSpacing = 0.3.sp),
+            color = c.accent,
+            maxLines = 1,
+        )
+    }
 }
 
 /** Gentle shrink on press: feedback without noise. */

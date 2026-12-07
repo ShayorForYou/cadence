@@ -110,7 +110,7 @@ fun Intro(onDone: () -> Unit) {
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                "Your Buds 4, beautifully in tune",
+                "Your earbuds, beautifully in tune",
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.textDim,
                 modifier = Modifier.graphicsLayer {

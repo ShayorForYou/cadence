@@ -36,7 +36,7 @@ done <<'SHOTS'
 03-fine-tune|finetune|Make a preset yours|Fine-tune it and compare by ear
 04-controls|controls|Every touch, your way|Choose what each gesture does
 05-noise-modes|noise-modes|Your noise modes|Pick what a gesture switches between
-06-playing|playing|Play, check and find|Now playing, sound check and ring
+06-playing|playing|Switch, check and find|Audio source, sound check and ring
 07-settings|settings|Fine-tune the rest|Earbuds, alerts and appearance
 SHOTS
 

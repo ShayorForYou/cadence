@@ -29,8 +29,11 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -44,6 +47,8 @@ data class OnePlusState(
     val link: ControlLink = ControlLink.Idle,
     val battery: Map<Pod, Level> = emptyMap(),
     val wear: Map<Pod, Int> = emptyMap(),
+    /** Buds that were in the case and then stopped reporting: the lid was shut on them. */
+    val shut: Set<Pod> = emptySet(),
     val noise: NoiseMode? = null,
     /** Modes "Switch noise mode" cycles through (shared by every gesture); null until read. */
     val noiseCycle: Set<NoiseMode>? = null,
@@ -83,6 +88,18 @@ data class OnePlusState(
 }
 
 /**
+ * The session holding the buds' control link while Cadence is on screen, if any. The buds take
+ * one link at a time, so a notification button pressed just then goes through it.
+ */
+object LiveSession {
+    @Volatile var session: OnePlusSession? = null
+
+    /** The open session for [address], once its link is talking. */
+    fun ready(address: String): OnePlusSession? =
+        session?.takeIf { it.address == address && it.state.value.link == ControlLink.Ready }
+}
+
+/**
  * One control connection to OnePlus Buds 4. Reads run on an IO coroutine; setters may be called
  * from the main thread: they update state optimistically, queue the write, then read back, since an
  * ack from the buds only means "parsed", not "applied".
@@ -95,6 +112,8 @@ class OnePlusSession(private val scope: CoroutineScope) {
 
     private var job: Job? = null
     private var device: BluetoothDevice? = null
+    /** The buds this session is for, if it has been started. */
+    val address: String? get() = device?.address
     private var bassWrite: Job? = null
     private var eqWrite: Job? = null
     private var promptWrite: Job? = null
@@ -121,6 +140,7 @@ class OnePlusSession(private val scope: CoroutineScope) {
         stop()
         device = target
         job = scope.launch(Dispatchers.IO) { run(target) }
+        LiveSession.session = this
     }
 
     fun retry() {
@@ -130,6 +150,7 @@ class OnePlusSession(private val scope: CoroutineScope) {
     }
 
     fun stop() {
+        if (LiveSession.session === this) LiveSession.session = null
         job?.cancel()
         job = null
         closeSocket() // unblocks a pending connect()/read()
@@ -140,6 +161,7 @@ class OnePlusSession(private val scope: CoroutineScope) {
 
     fun setNoise(mode: NoiseMode) {
         _state.update { it.copy(noise = mode) }
+        noiseAsked = true
         send(OnePlusProtocol.S_ANC, T_SET, bytes(0x01, 0x01, mode.raw and 0xFF, mode.raw shr 8 and 0xFF))
         readBack(C_ANC, bytes(0x01, 0x01))
     }
@@ -148,6 +170,7 @@ class OnePlusSession(private val scope: CoroutineScope) {
     fun setNoiseCycle(modes: Set<NoiseMode>) {
         if (modes.size < 2) return
         _state.update { it.copy(noiseCycle = modes) }
+        noiseAsked = false
         send(OnePlusProtocol.S_ANC, T_SET, OnePlusProtocol.noiseCyclePayload(modes))
         readBack(C_ANC, bytes(OnePlusProtocol.ANC_CYCLE, 0x01))
     }
@@ -309,8 +332,32 @@ class OnePlusSession(private val scope: CoroutineScope) {
     /** Re-reads which devices the earbuds are connected to. */
     fun refreshLinks() = send(OnePlusProtocol.C_DEVICES, T_REQUEST)
 
-    /** Rings one bud. There is no stop command; the tone ends on its own after a few seconds. */
-    fun ring(pod: Pod) = send(OnePlusProtocol.S_FIND, T_SET, bytes(0x01, pod.id))
+    /**
+     * Rings exactly [pods]. The find setter takes one count-prefixed list of buds (`01 01` left,
+     * `01 02` right, `02 01 02` both), so the list is the whole set that should be sounding: a bud
+     * left out of it isn't asked to ring. The tone ends on its own after a while.
+     */
+    fun ring(pods: Set<Pod>) {
+        val ids = pods.map { it.id }.sorted()
+        if (ids.isNotEmpty()) send(OnePlusProtocol.S_FIND, T_SET, bytes(ids.size, *ids.toIntArray()))
+    }
+
+    /** Asks the buds to go quiet (an empty list, as sent for [pod] before). */
+    fun stopRing(pod: Pod) = send(OnePlusProtocol.S_FIND, T_SET, bytes(0x00, pod.id))
+
+    /** Debug builds only: sends [payload] to the find setter as is, to learn what the buds do with it. */
+    fun probeFind(payload: ByteArray) {
+        if (DEBUG_FRAMES) send(OnePlusProtocol.S_FIND, T_SET, payload)
+    }
+
+    private val _findRefused = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    /** Fires when the buds turn down a ring or stop request (set-ack with a non-zero status). */
+    val findRefused: SharedFlow<Unit> = _findRefused.asSharedFlow()
+
+    private val _noiseRefused = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    /** The buds turned down a noise mode change (they do while they aren't being worn). */
+    val noiseRefused: SharedFlow<Unit> = _noiseRefused.asSharedFlow()
+    private var noiseAsked = false
 
     // --- Connection ---
 
@@ -458,7 +505,7 @@ class OnePlusSession(private val scope: CoroutineScope) {
                     C_BATTERY -> OnePlusProtocol.parseLevels(p, 1).takeIf { it.isNotEmpty() }
                         ?.let { b -> _state.update { s -> s.copy(battery = s.battery.filterKeys { it == Pod.Case } + b) } }
                     C_WEAR -> OnePlusProtocol.parseWear(p, 1).takeIf { it.isNotEmpty() }
-                        ?.let { w -> _state.update { it.copy(wear = w) } }
+                        ?.let { w -> _state.update { it.withWear(w) } }
                     C_ANC -> OnePlusProtocol.parseAnc(p, 1)?.let { m -> _state.update { it.copy(noise = m) } }
                         ?: OnePlusProtocol.parseNoiseCycle(p, 1)?.let { c -> _state.update { it.copy(noiseCycle = c) } }
                     C_EQ -> p.getOrNull(1)?.let { it.toInt() and 0xFF }
@@ -488,6 +535,9 @@ class OnePlusSession(private val scope: CoroutineScope) {
             }
 
             OnePlusProtocol.T_SET_ACK -> when {
+                f.cmd == OnePlusProtocol.S_FIND && p.isNotEmpty() && p[0].toInt() != 0 -> _findRefused.tryEmit(Unit)
+                // The read-back that follows puts the old mode back on screen; this says why.
+                f.cmd == OnePlusProtocol.S_ANC && noiseAsked && p.isNotEmpty() && p[0].toInt() != 0 -> _noiseRefused.tryEmit(Unit)
                 f.cmd == OnePlusProtocol.S_PROMPT_VOLUME && p.size > 1 && p[0].toInt() == 0 -> {
                     val v = p[1].toInt() and 0xFF
                     if (promptWrite?.isActive != true) _state.update { it.copy(promptVolume = v) }
@@ -523,7 +573,7 @@ class OnePlusSession(private val scope: CoroutineScope) {
                     OnePlusProtocol.TOPIC_BATTERY -> OnePlusProtocol.parseLevels(p, 1)
                         .let { b -> if (b.isNotEmpty()) _state.update { it.copy(battery = it.battery + b) } }
                     OnePlusProtocol.TOPIC_WEAR -> OnePlusProtocol.parseWear(p, 1)
-                        .let { w -> if (w.isNotEmpty()) _state.update { it.copy(wear = it.wear + w) } }
+                        .let { w -> if (w.isNotEmpty()) _state.update { it.withWear(it.wear + w) } }
                     OnePlusProtocol.TOPIC_ANC -> OnePlusProtocol.parseAnc(p, 1)
                         ?.let { m -> _state.update { it.copy(noise = m) } }
                     // A device joined or left (pushed for both; state byte tells which).
@@ -550,6 +600,20 @@ class OnePlusSession(private val scope: CoroutineScope) {
         }
     }
 
+    /** Takes a new wear report, noting a bud that goes quiet straight from the case as shut in. */
+    private fun OnePlusState.withWear(next: Map<Pod, Int>): OnePlusState {
+        var closed = shut
+        for (pod in listOf(Pod.Left, Pod.Right)) {
+            val now = next[pod] ?: continue
+            closed = when {
+                now and 0x04 != 0 -> closed - pod
+                budInCase(wear[pod]) -> closed + pod
+                else -> closed
+            }
+        }
+        return copy(wear = next, shut = closed)
+    }
+
     private fun mergeSwitches(raw: Map<Int, Int>) {
         val now = System.currentTimeMillis()
         val known = raw.mapNotNull { (id, v) -> Feature.fromId(id)?.let { it to (v != 0) } }
@@ -560,6 +624,9 @@ class OnePlusSession(private val scope: CoroutineScope) {
 
     private fun send(cmd: Int, type: Int, payload: ByteArray = OnePlusProtocol.EMPTY) {
         val box = outbox ?: return
+        if (DEBUG_FRAMES && type == T_SET) {
+            Log.d(TAG, "tx cmd=%02x type=%02x %s".format(cmd, type, payload.joinToString("") { "%02x".format(it) }))
+        }
         box.trySend(OnePlusProtocol.encode(cmd, type, nextSeq(), payload))
     }
 
