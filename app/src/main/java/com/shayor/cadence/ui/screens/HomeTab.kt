@@ -892,7 +892,7 @@ private fun FindPanel(vm: CadenceViewModel, ready: Boolean, op: OnePlusState) {
                     ways.values.any { it == RingWay.InCase } && ways.values.none { it == RingWay.Chime } -> "Take an earbud out of the case to ring it."
                     ways.values.any { it == RingWay.InCase } -> "Ring the earbud that's out to find it. The one in the case can't be rung."
                     ways.values.any { it == RingWay.Away } && ways.values.any { it == RingWay.Chime } -> "Ring the earbud that's out to find it. The other one can't be reached just now."
-                    else -> "Ring an earbud to find it. It starts softly and swells to full volume, so keep it away from your ears."
+                    else -> "Ring an earbud to find it. It rings at full volume, so keep it away from your ears."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = c.textDim,
