@@ -105,7 +105,11 @@ object LiveSession {
  * ack from the buds only means "parsed", not "applied".
  */
 @SuppressLint("MissingPermission") // Only started once BLUETOOTH_CONNECT is granted (BtStatus.Ready).
-class OnePlusSession(private val scope: CoroutineScope) {
+class OnePlusSession(
+    private val scope: CoroutineScope,
+    /** Kept open in the background (the live notification): never poll faster than once a minute. */
+    private val background: Boolean = false,
+) {
 
     private val _state = MutableStateFlow(OnePlusState())
     val state: StateFlow<OnePlusState> = _state.asStateFlow()
@@ -329,6 +333,9 @@ class OnePlusSession(private val scope: CoroutineScope) {
         readBack(C_TOUCH)
     }
 
+    /** Re-reads where the earbuds are (in an ear, out, in the case): when the app comes back on screen. */
+    fun recheckWear() = send(C_WEAR, T_REQUEST)
+
     /** Re-reads which devices the earbuds are connected to. */
     fun refreshLinks() = send(OnePlusProtocol.C_DEVICES, T_REQUEST)
 
@@ -412,14 +419,24 @@ class OnePlusSession(private val scope: CoroutineScope) {
                 delay(2_500)
                 _state.update { it.copy(synced = true) }
             }
-            // Fallback only. With pushes on, a once-a-minute check is plenty; if the buds never
-            // confirm the subscription, keep things live with a light poll while Cadence is on
-            // screen (the session only runs then).
+            // Fallback only. With pushes on, battery once a minute is plenty, but where the buds
+            // are is re-read every 15 s while Cadence is on screen: a single missed wear push would
+            // otherwise leave a bud shown in the case long after it was taken out. If the buds never
+            // confirm the subscription, keep things live with a light poll while Cadence is on screen.
             var tick = 0
             while (true) {
                 if (pushes) {
+                    delay(15_000)
+                    tick++
+                    if (!background) send(C_WEAR, T_REQUEST)
+                    if (tick % 4 == 0) send(C_BATTERY, T_REQUEST)
+                    continue
+                }
+                if (background) {
+                    // Off screen there's no one to keep up with: battery and mode once a minute.
                     delay(60_000)
                     send(C_BATTERY, T_REQUEST)
+                    send(C_ANC, T_REQUEST, bytes(0x01, 0x01))
                     continue
                 }
                 delay(2_000)

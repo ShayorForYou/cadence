@@ -42,19 +42,20 @@ private fun manrope(weight: Int) = Font(
     variationSettings = FontVariation.Settings(FontVariation.weight(weight)),
 )
 
-val Manrope = FontFamily(manrope(300), manrope(400), manrope(500), manrope(600), manrope(700))
+val Manrope = FontFamily(manrope(300), manrope(400), manrope(450), manrope(500), manrope(550), manrope(600), manrope(650), manrope(700), manrope(750), manrope(800))
 
 private val CadenceTypography = Typography(
-    displaySmall = TextStyle(fontFamily = Manrope, fontWeight = FontWeight(500), fontSize = 28.sp, lineHeight = 34.sp, letterSpacing = (-0.6).sp),
-    headlineSmall = TextStyle(fontFamily = Manrope, fontWeight = FontWeight(600), fontSize = 22.sp, lineHeight = 28.sp, letterSpacing = (-0.4).sp),
-    titleLarge = TextStyle(fontFamily = Manrope, fontWeight = FontWeight(600), fontSize = 18.sp, lineHeight = 24.sp, letterSpacing = (-0.2).sp),
-    titleMedium = TextStyle(fontFamily = Manrope, fontWeight = FontWeight(600), fontSize = 15.sp, lineHeight = 20.sp),
-    bodyLarge = TextStyle(fontFamily = Manrope, fontWeight = FontWeight(500), fontSize = 15.sp, lineHeight = 21.sp),
-    bodyMedium = TextStyle(fontFamily = Manrope, fontWeight = FontWeight(400), fontSize = 13.sp, lineHeight = 19.sp),
-    bodySmall = TextStyle(fontFamily = Manrope, fontWeight = FontWeight(400), fontSize = 12.sp, lineHeight = 16.sp),
-    labelLarge = TextStyle(fontFamily = Manrope, fontWeight = FontWeight(600), fontSize = 14.sp, letterSpacing = 0.1.sp),
+    // A large, heavy page title, as iOS sets them; everything else stays calm.
+    displaySmall = TextStyle(fontFamily = Manrope, fontWeight = FontWeight(750), fontSize = 33.sp, lineHeight = 40.sp, letterSpacing = (-0.9).sp),
+    headlineSmall = TextStyle(fontFamily = Manrope, fontWeight = FontWeight(700), fontSize = 23.sp, lineHeight = 29.sp, letterSpacing = (-0.5).sp),
+    titleLarge = TextStyle(fontFamily = Manrope, fontWeight = FontWeight(700), fontSize = 19.sp, lineHeight = 24.sp, letterSpacing = (-0.3).sp),
+    titleMedium = TextStyle(fontFamily = Manrope, fontWeight = FontWeight(650), fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = (-0.1).sp),
+    bodyLarge = TextStyle(fontFamily = Manrope, fontWeight = FontWeight(550), fontSize = 15.sp, lineHeight = 21.sp),
+    bodyMedium = TextStyle(fontFamily = Manrope, fontWeight = FontWeight(450), fontSize = 13.sp, lineHeight = 19.sp),
+    bodySmall = TextStyle(fontFamily = Manrope, fontWeight = FontWeight(450), fontSize = 12.sp, lineHeight = 16.sp),
+    labelLarge = TextStyle(fontFamily = Manrope, fontWeight = FontWeight(650), fontSize = 14.sp, letterSpacing = 0.1.sp),
     labelMedium = TextStyle(fontFamily = Manrope, fontWeight = FontWeight(600), fontSize = 12.sp, letterSpacing = 0.2.sp),
-    labelSmall = TextStyle(fontFamily = Manrope, fontWeight = FontWeight(600), fontSize = 11.sp, letterSpacing = 0.8.sp),
+    labelSmall = TextStyle(fontFamily = Manrope, fontWeight = FontWeight(600), fontSize = 11.sp, letterSpacing = 0.6.sp),
 )
 
 // --- Colour ---------------------------------------------------------------------------------------
@@ -101,15 +102,21 @@ enum class ThemeMode(val title: String) { Light("Light"), Dark("Dark"), Auto("Au
 data class Accent(val name: String, val color: Color)
 
 object Accents {
+    /**
+     * The app icon's pearl: white glass on dark screens, its graphite on light ones (white would
+     * vanish there). With it the whole app goes neutral, the backdrop graphite or soft silver.
+     */
+    val Pearl = Color(0xFFE9ECF0)
+
     val presets = listOf(
+        Accent("Pearl", Pearl),
         Accent("Sage", Color(0xFF5E9073)),
         Accent("Ocean", Color(0xFF4F80B3)),
         Accent("Lavender", Color(0xFF8B79CF)),
         Accent("Rose", Color(0xFFC86E86)),
         Accent("Clay", Color(0xFFB97A50)),
-        Accent("Slate", Color(0xFF6B7C8F)),
     )
-    val Default = presets.first().color
+    val Default = Pearl
 }
 
 private fun hsl(h: Float, s: Float, l: Float) = Color(ColorUtils.HSLToColor(floatArrayOf(((h % 360f) + 360f) % 360f, s.coerceIn(0f, 1f), l.coerceIn(0f, 1f))))
@@ -120,6 +127,7 @@ private fun hsl(h: Float, s: Float, l: Float) = Color(ColorUtils.HSLToColor(floa
  * selections, meters and highlights. Its lightness is set per mode so any pick stays readable.
  */
 fun buildColors(accent: Color, dark: Boolean): CadenceColors {
+    if (accent.toArgb() == Accents.Pearl.toArgb()) return pearlColors(dark)
     val out = FloatArray(3)
     ColorUtils.colorToHSL(accent.toArgb(), out)
     val h = out[0]
@@ -140,7 +148,7 @@ fun buildColors(accent: Color, dark: Boolean): CadenceColors {
             accentSoft = androidx.compose.ui.graphics.lerp(surface, a, 0.16f),
             onAccent = hsl(h, s * 0.5f, 0.10f),
             dark = true,
-            glass = Color(0xCC1F2225),
+            glass = Color(0xB31F2226),
             glassStrong = Color.White.copy(alpha = 0.07f),
             glassFloat = Color(0xFF1F2225),
             lens = Color.White.copy(alpha = 0.11f),
@@ -150,8 +158,8 @@ fun buildColors(accent: Color, dark: Boolean): CadenceColors {
             well = Color.Black.copy(alpha = 0.20f),
             hairline = Color.White.copy(alpha = 0.07f),
             shadow = Color.Black.copy(alpha = 0.25f),
-            glow1 = hsl(h, 0.28f * gs, 0.26f).copy(alpha = 0.32f),
-            glow2 = hsl(h + 35f, 0.28f * gs, 0.22f).copy(alpha = 0.24f),
+            glow1 = hsl(h, 0.42f * gs, 0.30f).copy(alpha = 0.42f),
+            glow2 = hsl(h + 40f, 0.40f * gs, 0.26f).copy(alpha = 0.34f),
         )
     } else {
         val a = hsl(h, s, 0.42f)
@@ -165,7 +173,7 @@ fun buildColors(accent: Color, dark: Boolean): CadenceColors {
             accentSoft = androidx.compose.ui.graphics.lerp(Color.White, a, 0.13f),
             onAccent = Color.White,
             dark = false,
-            glass = Color.White.copy(alpha = 0.78f),
+            glass = Color.White.copy(alpha = 0.66f),
             glassStrong = Color.White.copy(alpha = 0.95f),
             glassFloat = Color.White,
             lens = Color.White,
@@ -175,10 +183,64 @@ fun buildColors(accent: Color, dark: Boolean): CadenceColors {
             well = hsl(h, 0.3f * gs, 0.15f).copy(alpha = 0.06f),
             hairline = Color(0xFF18191B).copy(alpha = 0.07f),
             shadow = hsl(h, 0.3f * gs, 0.22f).copy(alpha = 0.10f),
-            glow1 = hsl(h, 0.36f * gs, 0.82f).copy(alpha = 0.55f),
-            glow2 = hsl(h + 35f, 0.30f * gs, 0.87f).copy(alpha = 0.45f),
+            glow1 = hsl(h, 0.50f * gs, 0.78f).copy(alpha = 0.62f),
+            glow2 = hsl(h + 40f, 0.45f * gs, 0.84f).copy(alpha = 0.55f),
         )
     }
+}
+
+/** The pearl palette: neutral graphite and silver throughout, the accent pearl (dark) or graphite (light). */
+private fun pearlColors(dark: Boolean): CadenceColors = if (dark) {
+    val a = Color(0xFFE9ECF0)
+    val surface = Color(0xFF1C1E21)
+    CadenceColors(
+        background = Color(0xFF0F1012),
+        surface = surface,
+        muted = Color(0xFF2B2E32),
+        text = Color(0xFFEDEEF0),
+        textDim = Color(0xFF999CA3),
+        accent = a,
+        accentSoft = androidx.compose.ui.graphics.lerp(surface, a, 0.12f),
+        onAccent = Color(0xFF16181B),
+        dark = true,
+        glass = Color(0xB31E2023),
+        glassStrong = Color.White.copy(alpha = 0.07f),
+        glassFloat = Color(0xFF1E2023),
+        lens = Color.White.copy(alpha = 0.12f),
+        rim = Color.White.copy(alpha = 0.12f),
+        rimLow = Color.White.copy(alpha = 0.03f),
+        sheen = Color.White.copy(alpha = 0.04f),
+        well = Color.Black.copy(alpha = 0.22f),
+        hairline = Color.White.copy(alpha = 0.07f),
+        shadow = Color.Black.copy(alpha = 0.3f),
+        glow1 = Color(0xFF4A5260).copy(alpha = 0.42f),
+        glow2 = Color(0xFF39404B).copy(alpha = 0.38f),
+    )
+} else {
+    val a = Color(0xFF2A2E35)
+    CadenceColors(
+        background = Color(0xFFF0F1F3),
+        surface = Color.White,
+        muted = Color(0xFFE6E7EA),
+        text = Color(0xFF17181B),
+        textDim = Color(0xFF686C73),
+        accent = a,
+        accentSoft = androidx.compose.ui.graphics.lerp(Color.White, a, 0.08f),
+        onAccent = Color.White,
+        dark = false,
+        glass = Color.White.copy(alpha = 0.66f),
+        glassStrong = Color.White.copy(alpha = 0.95f),
+        glassFloat = Color.White,
+        lens = Color.White,
+        rim = Color.White.copy(alpha = 0.95f),
+        rimLow = Color.White.copy(alpha = 0.40f),
+        sheen = Color.White.copy(alpha = 0.50f),
+        well = Color(0xFF1C2026).copy(alpha = 0.06f),
+        hairline = Color(0xFF17181B).copy(alpha = 0.07f),
+        shadow = Color(0xFF1C2230).copy(alpha = 0.10f),
+        glow1 = Color(0xFFC9D0DB).copy(alpha = 0.70f),
+        glow2 = Color(0xFFDCDDE2).copy(alpha = 0.60f),
+    )
 }
 
 val LocalCadenceColors = staticCompositionLocalOf { buildColors(Accents.Default, dark = false) }
@@ -241,7 +303,9 @@ fun CadenceTheme(accent: Color = Accents.Default, dark: Boolean = false, content
                 rippleAlpha = RippleAlpha(draggedAlpha = 0.10f, focusedAlpha = 0.10f, hoveredAlpha = 0.06f, pressedAlpha = 0.16f),
             )
         }
-        CompositionLocalProvider(LocalCadenceColors provides c, LocalContentColor provides c.text, LocalRippleConfiguration provides ripple) {
+        // Glass answers a touch with light under the finger rather than a ripple.
+        val touch = remember(c.accent, c.dark) { com.shayor.cadence.ui.components.TouchLight((if (c.dark) androidx.compose.ui.graphics.lerp(c.accent, Color.White, 0.3f) else c.accent).copy(alpha = if (c.dark) 0.20f else 0.16f)) }
+        CompositionLocalProvider(LocalCadenceColors provides c, LocalContentColor provides c.text, LocalRippleConfiguration provides ripple, androidx.compose.foundation.LocalIndication provides touch) {
             Box(
                 Modifier
                     .fillMaxSize()

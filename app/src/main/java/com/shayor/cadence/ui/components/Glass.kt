@@ -32,17 +32,7 @@ import kotlin.math.abs
  * motion happens only on entrance and touch (see reveal(), pressScale() and drawLens()).
  */
 
-val CardShape = RoundedCornerShape(26.dp)
-
-/** Bright along the top-left edge, gone across the middle, a hint again at the bottom right. */
-private fun rimBrush(c: CadenceColors) = Brush.linearGradient(
-    0f to c.rim,
-    0.4f to Color.Transparent,
-    0.75f to Color.Transparent,
-    1f to c.rimLow,
-    start = Offset.Zero,
-    end = Offset.Infinite,
-)
+val CardShape = RoundedCornerShape(28.dp)
 
 /** A glass surface in [shape]: optional soft shadow, translucent [fill], corner sheen and light rim. */
 @Composable
@@ -54,10 +44,18 @@ fun Modifier.glass(
 ): Modifier {
     val c = Cadence.colors
     val sheenColor = c.sheen
+    // A sheet of glass with light falling across it from one corner: a touch clearer in the middle.
+    val sheet = Brush.linearGradient(
+        0f to fill,
+        0.55f to fill.copy(alpha = fill.alpha * 0.86f),
+        1f to fill.copy(alpha = fill.alpha * 0.94f),
+        start = Offset.Zero,
+        end = Offset.Infinite,
+    )
     return this
         .then(if (elevation > 0.dp) Modifier.shadow(elevation, shape, clip = false, ambientColor = c.shadow, spotColor = c.shadow) else Modifier)
         .clip(shape)
-        .background(fill)
+        .background(sheet)
         .then(
             if (sheen) {
                 Modifier.drawWithCache {
@@ -66,11 +64,20 @@ fun Modifier.glass(
                         center = Offset(size.width * 0.15f, 0f),
                         radius = size.maxDimension * 0.7f,
                     )
-                    onDrawBehind { drawRect(brush) }
+                    // The far corner catches a little light too, as a thick pane does.
+                    val far = Brush.radialGradient(
+                        listOf(sheenColor.copy(alpha = sheenColor.alpha * 0.5f), Color.Transparent),
+                        center = Offset(size.width, size.height),
+                        radius = size.maxDimension * 0.45f,
+                    )
+                    onDrawBehind {
+                        drawRect(brush)
+                        drawRect(far)
+                    }
                 }
             } else Modifier,
         )
-        .border(1.dp, rimBrush(c), shape)
+        .border(1.dp, glassEdge(c), shape)
 }
 
 /** A small raised glass disc, for icon buttons and badges. */
@@ -92,32 +99,46 @@ fun Modifier.accentFill(shape: Shape): Modifier {
 }
 
 /**
- * The light behind the glass: the background with two soft glows tinted from the accent. Static,
- * and its brushes are built once per size, so it costs the same as a plain background.
+ * The light behind the glass: the background with three soft glows tinted from the accent. Static
+ * at rest; when [phase] changes (a new tab) the glows drift slowly to new places, so the glass above
+ * them catches different light on every page. Its brushes are built per frame only while it drifts.
  */
 @Composable
-fun GlassBackdrop(modifier: Modifier = Modifier) {
+fun GlassBackdrop(modifier: Modifier = Modifier, phase: Int = 0) {
     val c = Cadence.colors
+    val drift = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(phase.toFloat()) }
+    androidx.compose.runtime.LaunchedEffect(phase) {
+        // Ends once the glows move less than a pixel a frame, rather than creeping on for a second more.
+        drift.animateTo(phase.toFloat(), androidx.compose.animation.core.spring(dampingRatio = 0.9f, stiffness = 18f, visibilityThreshold = 0.03f))
+    }
     Box(
         modifier
             .fillMaxSize()
             .drawWithCache {
                 val w = size.width
                 val h = size.height
-                val c1 = Offset(w * 0.15f, h * 0.08f)
+                val p = drift.value
+                val c1 = Offset(w * (0.15f + 0.55f * wave(p, 0f)), h * (0.06f + 0.10f * wave(p, 1.3f)))
                 val r1 = w * 1.0f
-                val c2 = Offset(w * 0.95f, h * 0.55f)
+                val c2 = Offset(w * (0.95f - 0.6f * wave(p, 2.1f)), h * (0.50f + 0.12f * wave(p, 0.7f)))
                 val r2 = w * 0.9f
+                val c3 = Offset(w * (0.20f + 0.5f * wave(p, 3.4f)), h * (0.98f - 0.10f * wave(p, 2.6f)))
+                val r3 = w * 0.75f
                 val g1 = Brush.radialGradient(listOf(c.glow1, c.glow1.copy(alpha = 0f)), center = c1, radius = r1)
                 val g2 = Brush.radialGradient(listOf(c.glow2, c.glow2.copy(alpha = 0f)), center = c2, radius = r2)
+                val g3 = Brush.radialGradient(listOf(c.glow1.copy(alpha = c.glow1.alpha * 0.7f), Color.Transparent), center = c3, radius = r3)
                 onDrawBehind {
                     drawRect(c.background)
                     drawCircle(g1, r1, c1)
                     drawCircle(g2, r2, c2)
+                    drawCircle(g3, r3, c3)
                 }
             },
     )
 }
+
+/** 0..1 along a gentle loop for phase [p], offset by [shift], so each page gets its own arrangement. */
+private fun wave(p: Float, shift: Float): Float = (kotlin.math.sin(p * 1.7f + shift) + 1f) / 2f
 
 /**
  * The liquid lens marking the chosen item in segmented controls and the tab bar. While it moves it

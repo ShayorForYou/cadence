@@ -131,7 +131,7 @@ private fun Illustration(art: EmptyArt, size: Dp) {
                         BudArt(
                             right = right,
                             modifier = Modifier
-                                .size(width = size * 0.5f, height = size * 0.8f)
+                                .size(width = size * 0.5f, height = size * 0.7f)
                                 .graphicsLayer {
                                     val p = arrive.value
                                     // The drawing already carries the icon's pose; arrive from a slight

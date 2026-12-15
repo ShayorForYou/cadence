@@ -98,7 +98,18 @@ fun AppearancePanel(vm: CadenceViewModel) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Accents.presets.forEach { a ->
                 Swatch(a.color.toArgb() == accent, a.name, { vm.setAccent(a.color.toArgb()) }) { size ->
-                    Box(Modifier.size(size).clip(CircleShape).background(a.color))
+                    if (a.color == Accents.Pearl) {
+                        // Pearl is two-faced: pearl on dark screens, graphite on light ones.
+                        Box(
+                            Modifier
+                                .size(size)
+                                .clip(CircleShape)
+                                .background(Brush.linearGradient(0f to Color(0xFFF4F6F8), 0.5f to Color(0xFFD9DDE3), 0.5f to Color(0xFF3A3F47), 1f to Color(0xFF1E2126)))
+                                .border(1.dp, c.hairline, CircleShape),
+                        )
+                    } else {
+                        Box(Modifier.size(size).clip(CircleShape).background(a.color))
+                    }
                 }
             }
             Swatch(!isPreset, "Custom colour", { picking = true }) { size ->
@@ -161,7 +172,7 @@ private fun ColorPickerSheet(initial: Color, onPick: (Color) -> Unit, onDismiss:
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = c.surface,
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp),
         scrimColor = Color.Black.copy(alpha = 0.32f),
         dragHandle = { SheetHandle() },
     ) {

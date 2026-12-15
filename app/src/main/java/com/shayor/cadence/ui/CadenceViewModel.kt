@@ -36,6 +36,7 @@ import com.shayor.cadence.data.oneplus.toneAimable
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -80,6 +81,23 @@ class CadenceViewModel(app: Application) : AndroidViewModel(app) {
     fun setConnectNotice(on: Boolean) {
         _connectNotice.value = on
         prefs.edit().putBoolean(ConnectNotifier.KEY_ENABLED, on).apply()
+        if (!on) com.shayor.cadence.notify.LiveBattery.stop(getApplication())
+    }
+
+    private val _liveBattery = MutableStateFlow(prefs.getBoolean(com.shayor.cadence.notify.LiveBattery.KEY, false))
+    val liveBattery: StateFlow<Boolean> = _liveBattery.asStateFlow()
+
+    /** Live battery in the notification: starts the small service now if the earbuds are connected. */
+    fun setLiveBattery(on: Boolean) {
+        _liveBattery.value = on
+        prefs.edit().putBoolean(com.shayor.cadence.notify.LiveBattery.KEY, on).apply()
+        val app = getApplication<Application>()
+        val device = selected.value
+        if (on && device != null && device.onePlus && device.link == LinkState.Connected && !demo.value) {
+            com.shayor.cadence.notify.LiveBattery.start(app, device.address)
+        } else if (!on) {
+            com.shayor.cadence.notify.LiveBattery.stop(app)
+        }
     }
 
     // --- Saved EQ curves (kept on the phone; one is written to the buds when applied) ---
@@ -237,6 +255,24 @@ class CadenceViewModel(app: Application) : AndroidViewModel(app) {
                 if (target == null) onePlus.stop() else onePlus.start(target)
             }
         }
+        // While Cadence holds the earbuds' link, the notification follows their levels and mode
+        // live (only if it's still in the shade: a swiped-away notification stays gone).
+        viewModelScope.launch {
+            onePlus.state
+                .map { st -> if (st.link == com.shayor.cadence.data.oneplus.ControlLink.Ready && st.synced) st.battery to st.noise else null }
+                .distinctUntilChanged()
+                .collect { pair ->
+                    val (battery, noise) = pair ?: return@collect
+                    val address = onePlus.address ?: return@collect
+                    if (demo.value || battery.isEmpty()) return@collect
+                    val app = getApplication<Application>()
+                    if (!ConnectNotifier.isShowing(app, address)) return@collect
+                    val shown = ConnectNotifier.shown(app, address) ?: return@collect
+                    // The earbuds only report the case while a bud is in it: keep its last known level.
+                    val merged = shown.status.battery.filterKeys { it == Pod.Case } + battery
+                    ConnectNotifier.post(app, address, shown.name, com.shayor.cadence.data.oneplus.OnePlusQuick.Status(merged, noise ?: shown.status.noise))
+                }
+        }
     }
 
     private val scanner = DeviceScanner(app) { address ->
@@ -251,7 +287,11 @@ class CadenceViewModel(app: Application) : AndroidViewModel(app) {
     fun pairNearby(address: String) = scanner.pair(address)
 
     fun setForeground(visible: Boolean) {
+        // The live battery service, if running, hands the earbuds' one control link to the app.
+        if (visible) com.shayor.cadence.notify.LiveBattery.yieldToApp() else com.shayor.cadence.notify.LiveBattery.resume()
         foreground.value = visible
+        // Buds may have gone in or out of the case while Cadence was away: ask where they are now.
+        if (visible && !demo.value) onePlus.recheckWear()
         // What's playing is only watched while Cadence is on screen.
         if (visible) nowPlaying.start() else nowPlaying.stop()
         // Leaving the screen ends a ring. The chime holds the media volume at full, and it must be

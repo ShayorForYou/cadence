@@ -1,4 +1,15 @@
 <resources>
     <!-- The app's own dark background, so opening in dark mode doesn't flash. -->
-    <color name="ink">#FF131615</color>
+    <color name="ink">#FF0F1012</color>
+
+    <!-- The earbuds' notification, as glass on a dark shade: faint light panes with a bright rim. -->
+    <color name="notif_glass_top">#24FFFFFF</color>
+    <color name="notif_glass_bottom">#0DFFFFFF</color>
+    <color name="notif_glass_rim">#2EFFFFFF</color>
+    <color name="notif_glass_shade">#33000000</color>
+    <color name="notif_track">#29000000</color>
+    <color name="notif_lens">#2BFFFFFF</color>
+    <color name="notif_lens_rim">#3DFFFFFF</color>
+    <color name="notif_bar_track">#29FFFFFF</color>
+    <color name="notif_quiet">#FF9AA0A6</color>
 </resources>

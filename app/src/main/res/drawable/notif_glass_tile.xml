@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A pane of glass in the earbuds' notification: a soft shadow beneath, light falling from the top, a fine rim. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:top="1dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="20dp" />
+            <solid android:color="@color/notif_glass_shade" />
+        </shape>
+    </item>
+    <item android:bottom="1dp">
+        <shape android:shape="rectangle">
+            <corners android:radius="20dp" />
+            <gradient android:angle="270" android:startColor="@color/notif_glass_top" android:endColor="@color/notif_glass_bottom" />
+            <stroke android:width="1dp" android:color="@color/notif_glass_rim" />
+        </shape>
+    </item>
+</layer-list>

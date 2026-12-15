@@ -296,7 +296,7 @@ private fun ActionSheet(
         onDismissRequest = onDismiss,
         sheetState = state,
         containerColor = c.surface,
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp),
         scrimColor = Color.Black.copy(alpha = 0.32f),
         dragHandle = { SheetHandle() },
     ) {
@@ -542,7 +542,7 @@ private fun BudPicker(side: Pod, onSelect: (Pod) -> Unit, modifier: Modifier = M
                     BudArt(
                         right = pod == Pod.Right,
                         modifier = Modifier
-                            .size(width = 76.dp, height = 122.dp)
+                            .size(width = 82.dp, height = 115.dp)
                             .graphicsLayer {
                                 val sc = (0.8f + 0.2f * t) * press
                                 scaleX = sc; scaleY = sc

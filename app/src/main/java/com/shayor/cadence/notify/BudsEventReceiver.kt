@@ -56,6 +56,7 @@ class BudsEventReceiver : BroadcastReceiver() {
         }
         val device = IntentCompat.getParcelableExtra(intent, BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java) ?: return
         if (!connected) {
+            if (LiveBattery.running == device.address) LiveBattery.stop(context)
             ConnectNotifier.cancel(context, device.address)
             return
         }
@@ -77,6 +78,8 @@ class BudsEventReceiver : BroadcastReceiver() {
                 delay(1_200) // let the audio link settle before opening the control link
                 val status = OnePlusQuick.read(device) ?: run { delay(1_500); OnePlusQuick.read(device) }
                 if (status != null) ConnectNotifier.post(app, device.address, displayName(device), status)
+                // Opted in to live battery: a small service now keeps the notification current.
+                if (LiveBattery.wanted(app)) LiveBattery.start(app, device.address)
             } finally {
                 pending.finish()
             }
@@ -92,7 +95,12 @@ class BudsEventReceiver : BroadcastReceiver() {
  */
 class BudsActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != ConnectNotifier.ACTION_MODE || !context.canTalk()) return
+        if (!context.canTalk()) return
+        if (intent.action == ConnectNotifier.ACTION_REFRESH) {
+            refresh(context, intent)
+            return
+        }
+        if (intent.action != ConnectNotifier.ACTION_MODE) return
         val address = intent.getStringExtra(ConnectNotifier.EXTRA_ADDRESS) ?: return
         val mode = NoiseMode.entries.firstOrNull { it.name == intent.getStringExtra(ConnectNotifier.EXTRA_MODE) } ?: return
         val app = context.applicationContext
@@ -102,12 +110,12 @@ class BudsActionReceiver : BroadcastReceiver() {
 
         LiveSession.ready(address)?.let { session ->
             session.setNoise(mode)
-            ConnectNotifier.post(app, address, shown.name, asked)
+            ConnectNotifier.post(app, address, shown.name, asked, at = shown.at)
             return
         }
 
         if (com.shayor.cadence.BuildConfig.DEBUG) android.util.Log.d("CadenceOnePlus", "notif tap ${mode.name}: live=${LiveSession.session != null} link=${LiveSession.session?.state?.value?.link}")
-        ConnectNotifier.post(app, address, shown.name, asked, working = true)
+        ConnectNotifier.post(app, address, shown.name, asked, working = "Switching…", at = shown.at)
         val device = runCatching { app.getSystemService(BluetoothManager::class.java)?.adapter?.getRemoteDevice(address) }.getOrNull()
         val pending = goAsync()
         work.launch {
@@ -121,7 +129,40 @@ class BudsActionReceiver : BroadcastReceiver() {
                         note = if (fresh.took) null else "Your earbuds only switch noise mode while you're wearing them.",
                     )
                 } else {
-                    ConnectNotifier.post(app, address, shown.name, shown.status, note = "Couldn't reach your earbuds. Open Cadence to try again.")
+                    ConnectNotifier.post(app, address, shown.name, shown.status, note = "Couldn't reach your earbuds. Open Cadence to try again.", at = shown.at)
+                }
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
+    /**
+     * The notification's refresh button: reads the levels again in one short exchange (or from
+     * Cadence's own link, if it's open) and redraws. If the earbuds can't be reached, the old levels
+     * stay, with their old time, and a line saying so.
+     */
+    private fun refresh(context: Context, intent: Intent) {
+        val address = intent.getStringExtra(ConnectNotifier.EXTRA_ADDRESS) ?: return
+        val app = context.applicationContext
+        val shown = ConnectNotifier.shown(app, address) ?: return
+        LiveSession.ready(address)?.let { session ->
+            val live = session.state.value
+            val battery = shown.status.battery.filterKeys { it == Pod.Case } + live.battery
+            ConnectNotifier.post(app, address, shown.name, OnePlusQuick.Status(battery, live.noise ?: shown.status.noise))
+            return
+        }
+        ConnectNotifier.post(app, address, shown.name, shown.status, working = "Reading your earbuds…", at = shown.at)
+        val device = runCatching { app.getSystemService(BluetoothManager::class.java)?.adapter?.getRemoteDevice(address) }.getOrNull()
+        val pending = goAsync()
+        work.launch {
+            try {
+                val fresh = device?.let { OnePlusQuick.read(it) ?: run { delay(700); OnePlusQuick.read(it) } }
+                if (fresh != null) {
+                    val battery = shown.status.battery.filterKeys { it == Pod.Case } + fresh.battery
+                    ConnectNotifier.post(app, address, shown.name, fresh.copy(battery = battery))
+                } else {
+                    ConnectNotifier.post(app, address, shown.name, shown.status, note = "Couldn't reach your earbuds. Are they out of the case?", at = shown.at)
                 }
             } finally {
                 pending.finish()

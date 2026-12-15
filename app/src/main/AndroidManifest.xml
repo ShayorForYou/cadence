@@ -6,6 +6,9 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <!-- The short summary when the earbuds connect. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Live battery (opt-in): a small service holding the earbuds' control link while they're connected. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <!-- Finding earbuds to pair. Never used to derive location. -->
     <uses-permission
         android:name="android.permission.BLUETOOTH_SCAN"
@@ -52,6 +55,11 @@
                 <action android:name="android.bluetooth.a2dp.profile.action.CONNECTION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
+        <!-- Live battery in the notification, when opted in; runs only while the earbuds are connected. -->
+        <service
+            android:name=".notify.LiveBatteryService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
         <!-- A button on the earbuds' notification: one short exchange with the earbuds, then done. -->
         <receiver
             android:name=".notify.BudsActionReceiver"

@@ -1,132 +1,253 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The earbuds' notification, expanded: each earbud and the case with level and a slim bar, then the noise modes. -->
+<!--
+  The earbuds' notification, expanded, in glass: a pane for each earbud and the case with its level
+  and a slim bar, then the noise modes on a recessed track with a piece of glass resting on the
+  current one, and a line saying when the levels were read. The round button refreshes them.
+-->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:paddingTop="6dp"
-    android:paddingBottom="2dp">
+    android:paddingTop="4dp"
+    android:paddingBottom="4dp">
 
-    <TextView
-        android:id="@+id/title_value"
-        style="@android:style/TextAppearance.Material.Notification.Title"
-        android:layout_width="wrap_content"
+    <LinearLayout
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginBottom="10dp"
-        android:maxLines="1" />
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+        <TextView
+            android:id="@+id/title_value"
+            style="@android:style/TextAppearance.Material.Notification.Title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1" />
+        <ImageView
+            android:id="@+id/refresh"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:background="@drawable/notif_round_glass"
+            android:contentDescription="Refresh battery"
+            android:padding="7dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_refresh" />
+    </LinearLayout>
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal">
         <LinearLayout
+            android:id="@+id/left_col"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:layout_marginEnd="14dp"
-            android:gravity="center_horizontal"
-            android:orientation="vertical">
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/notif_glass_tile"
+            android:orientation="vertical"
+            android:paddingStart="12dp"
+            android:paddingTop="10dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="12dp">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+                <ImageView
+                    android:layout_width="14dp"
+                    android:layout_height="18dp"
+                    android:importantForAccessibility="no"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/bud_notif" />
+                <TextView
+                    android:id="@+id/left_note"
+                    style="@android:style/TextAppearance.Material.Notification.Info"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="5dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="Left"
+                    android:textSize="11sp" />
+                <ImageView
+                    android:id="@+id/left_bolt"
+                    android:layout_width="12dp"
+                    android:layout_height="12dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_bolt"
+                    android:visibility="gone" />
+            </LinearLayout>
             <TextView
                 android:id="@+id/left_value"
                 style="@android:style/TextAppearance.Material.Notification.Title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:textSize="16sp" />
+                android:layout_marginTop="2dp"
+                android:fontFamily="sans-serif-medium"
+                android:textSize="20sp" />
             <ProgressBar
                 android:id="@+id/left_bar"
                 style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="match_parent"
-                android:layout_height="4dp"
-                android:layout_marginTop="4dp"
-                android:max="100" />
-            <TextView
-                android:id="@+id/left_note"
-                style="@android:style/TextAppearance.Material.Notification.Info"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp" />
+                android:layout_height="6dp"
+                android:layout_marginTop="6dp"
+                android:max="100"
+                android:progressDrawable="@drawable/notif_bar" />
         </LinearLayout>
         <LinearLayout
+            android:id="@+id/right_col"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:layout_marginEnd="14dp"
-            android:gravity="center_horizontal"
-            android:orientation="vertical">
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/notif_glass_tile"
+            android:orientation="vertical"
+            android:paddingStart="12dp"
+            android:paddingTop="10dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="12dp">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+                <ImageView
+                    android:layout_width="14dp"
+                    android:layout_height="18dp"
+                    android:importantForAccessibility="no"
+                    android:scaleType="fitCenter"
+                    android:scaleX="-1"
+                    android:src="@drawable/bud_notif" />
+                <TextView
+                    android:id="@+id/right_note"
+                    style="@android:style/TextAppearance.Material.Notification.Info"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="5dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="Right"
+                    android:textSize="11sp" />
+                <ImageView
+                    android:id="@+id/right_bolt"
+                    android:layout_width="12dp"
+                    android:layout_height="12dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_bolt"
+                    android:visibility="gone" />
+            </LinearLayout>
             <TextView
                 android:id="@+id/right_value"
                 style="@android:style/TextAppearance.Material.Notification.Title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:textSize="16sp" />
+                android:layout_marginTop="2dp"
+                android:fontFamily="sans-serif-medium"
+                android:textSize="20sp" />
             <ProgressBar
                 android:id="@+id/right_bar"
                 style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="match_parent"
-                android:layout_height="4dp"
-                android:layout_marginTop="4dp"
-                android:max="100" />
-            <TextView
-                android:id="@+id/right_note"
-                style="@android:style/TextAppearance.Material.Notification.Info"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp" />
+                android:layout_height="6dp"
+                android:layout_marginTop="6dp"
+                android:max="100"
+                android:progressDrawable="@drawable/notif_bar" />
         </LinearLayout>
-        <LinearLayout android:id="@+id/case_col"
+        <LinearLayout
+            android:id="@+id/case_col"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:gravity="center_horizontal"
-            android:orientation="vertical">
+            
+            android:background="@drawable/notif_glass_tile"
+            android:orientation="vertical"
+            android:paddingStart="12dp"
+            android:paddingTop="10dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="12dp">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+                <ImageView
+                    android:layout_width="14dp"
+                    android:layout_height="18dp"
+                    android:importantForAccessibility="no"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/case_notif" />
+                <TextView
+                    android:id="@+id/case_note"
+                    style="@android:style/TextAppearance.Material.Notification.Info"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="5dp"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="Case"
+                    android:textSize="11sp" />
+                <ImageView
+                    android:id="@+id/case_bolt"
+                    android:layout_width="12dp"
+                    android:layout_height="12dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_bolt"
+                    android:visibility="gone" />
+            </LinearLayout>
             <TextView
                 android:id="@+id/case_value"
                 style="@android:style/TextAppearance.Material.Notification.Title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:textSize="16sp" />
+                android:layout_marginTop="2dp"
+                android:fontFamily="sans-serif-medium"
+                android:textSize="20sp" />
             <ProgressBar
                 android:id="@+id/case_bar"
                 style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="match_parent"
-                android:layout_height="4dp"
-                android:layout_marginTop="4dp"
-                android:max="100" />
-            <TextView
-                android:id="@+id/case_note"
-                style="@android:style/TextAppearance.Material.Notification.Info"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp" />
+                android:layout_height="6dp"
+                android:layout_marginTop="6dp"
+                android:max="100"
+                android:progressDrawable="@drawable/notif_bar" />
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Noise control: the four modes as buttons, the current one filled with the accent. -->
+    <!-- Noise control: the four modes as a quiet two-by-two grid, each with its full name; the current
+         one rests on a piece of glass, in the accent. -->
     <LinearLayout
         android:id="@+id/mode_row"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="14dp"
-        android:orientation="horizontal">
+        android:layout_marginTop="10dp"
+        android:background="@drawable/notif_track"
+        android:orientation="vertical"
+        android:padding="4dp">
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
         <LinearLayout
             android:id="@+id/mode_anc"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="32dp"
             android:layout_weight="1"
-            android:gravity="center_horizontal"
-            android:orientation="vertical"
-            android:paddingTop="2dp"
-            android:paddingBottom="2dp">
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp">
             <ImageView
                 android:id="@+id/mode_anc_icon"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:background="@drawable/notif_mode_bg"
+                android:layout_width="15dp"
+                android:layout_height="15dp"
                 android:importantForAccessibility="no"
-                android:padding="10dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_mode_anc" />
             <TextView
@@ -134,27 +255,26 @@
                 style="@android:style/TextAppearance.Material.Notification.Info"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="5dp"
+                android:layout_marginStart="6dp"
                 android:maxLines="1"
                 android:text="ANC on"
-                android:textSize="11sp" />
+                android:textSize="12.5sp" />
         </LinearLayout>
         <LinearLayout
             android:id="@+id/mode_adaptive"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="32dp"
             android:layout_weight="1"
-            android:gravity="center_horizontal"
-            android:orientation="vertical"
-            android:paddingTop="2dp"
-            android:paddingBottom="2dp">
+            android:layout_marginStart="4dp"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp">
             <ImageView
                 android:id="@+id/mode_adaptive_icon"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:background="@drawable/notif_mode_bg"
+                android:layout_width="15dp"
+                android:layout_height="15dp"
                 android:importantForAccessibility="no"
-                android:padding="10dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_mode_adaptive" />
             <TextView
@@ -162,27 +282,31 @@
                 style="@android:style/TextAppearance.Material.Notification.Info"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="5dp"
+                android:layout_marginStart="6dp"
                 android:maxLines="1"
                 android:text="Adaptive"
-                android:textSize="11sp" />
+                android:textSize="12.5sp" />
         </LinearLayout>
+        </LinearLayout>
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:orientation="horizontal">
         <LinearLayout
             android:id="@+id/mode_transparency"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="32dp"
             android:layout_weight="1"
-            android:gravity="center_horizontal"
-            android:orientation="vertical"
-            android:paddingTop="2dp"
-            android:paddingBottom="2dp">
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp">
             <ImageView
                 android:id="@+id/mode_transparency_icon"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:background="@drawable/notif_mode_bg"
+                android:layout_width="15dp"
+                android:layout_height="15dp"
                 android:importantForAccessibility="no"
-                android:padding="10dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_mode_transparency" />
             <TextView
@@ -190,27 +314,26 @@
                 style="@android:style/TextAppearance.Material.Notification.Info"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="5dp"
+                android:layout_marginStart="6dp"
                 android:maxLines="1"
                 android:text="Transparency"
-                android:textSize="11sp" />
+                android:textSize="12.5sp" />
         </LinearLayout>
         <LinearLayout
             android:id="@+id/mode_off"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="32dp"
             android:layout_weight="1"
-            android:gravity="center_horizontal"
-            android:orientation="vertical"
-            android:paddingTop="2dp"
-            android:paddingBottom="2dp">
+            android:layout_marginStart="4dp"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp">
             <ImageView
                 android:id="@+id/mode_off_icon"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:background="@drawable/notif_mode_bg"
+                android:layout_width="15dp"
+                android:layout_height="15dp"
                 android:importantForAccessibility="no"
-                android:padding="10dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_mode_off" />
             <TextView
@@ -218,14 +341,15 @@
                 style="@android:style/TextAppearance.Material.Notification.Info"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="5dp"
+                android:layout_marginStart="6dp"
                 android:maxLines="1"
                 android:text="ANC off"
-                android:textSize="11sp" />
+                android:textSize="12.5sp" />
+        </LinearLayout>
         </LinearLayout>
     </LinearLayout>
 
-    <!-- What a tap is doing, or why it didn't take. -->
+    <!-- Why a tap didn't take, when it didn't. -->
     <TextView
         android:id="@+id/mode_note"
         style="@android:style/TextAppearance.Material.Notification.Info"
@@ -234,4 +358,14 @@
         android:layout_marginTop="8dp"
         android:gravity="center_horizontal"
         android:visibility="gone" />
+
+    <!-- When these levels were read: the notification doesn't follow them live. -->
+    <TextView
+        android:id="@+id/as_of"
+        style="@android:style/TextAppearance.Material.Notification.Info"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:gravity="center_horizontal"
+        android:textSize="11sp" />
 </LinearLayout>

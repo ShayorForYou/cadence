@@ -1,4 +1,15 @@
 <resources>
     <!-- Launch screen: the app's own light background, so the hand-off is seamless. -->
-    <color name="ink">#FFEEF1EF</color>
+    <color name="ink">#FFF0F1F3</color>
+
+    <!-- The earbuds' notification, as glass on a light shade: whitish panes with a fine dark rim. -->
+    <color name="notif_glass_top">#F2FFFFFF</color>
+    <color name="notif_glass_bottom">#B8FFFFFF</color>
+    <color name="notif_glass_rim">#1A000000</color>
+    <color name="notif_glass_shade">#0D000000</color>
+    <color name="notif_track">#0F000000</color>
+    <color name="notif_lens">#FFFFFFFF</color>
+    <color name="notif_lens_rim">#17000000</color>
+    <color name="notif_bar_track">#17000000</color>
+    <color name="notif_quiet">#FF80858C</color>
 </resources>

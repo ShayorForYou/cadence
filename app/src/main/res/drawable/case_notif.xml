@@ -1,13 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The case, for the notification on light shades. -->
+<!-- The case, in the same pearl glass as the earbuds, for the notification. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="52dp"
     android:height="32dp"
     android:viewportWidth="160"
     android:viewportHeight="100">
-    <path android:fillColor="#FF23262B" android:pathData="M48,12 L112,12 A38,38 0 0 1 150,50 L150,52 A38,38 0 0 1 112,90 L48,90 A38,38 0 0 1 10,52 L10,50 A38,38 0 0 1 48,12 Z" />
-    <path android:fillColor="#FF2E333A" android:pathData="M36,15 L124,15 A22,12 0 0 1 146,27 A22,12 0 0 1 124,39 L36,39 A22,12 0 0 1 14,27 A22,12 0 0 1 36,15 Z" />
-    <path android:strokeColor="#FF101113" android:strokeWidth="1.8" android:pathData="M18,41 L142,41" />
-    <path android:strokeColor="#FF5A616B" android:strokeWidth="2.2" android:strokeLineCap="round" android:pathData="M40,19 L92,19" />
-    <path android:fillColor="#FF5FD38A" android:pathData="M80,57 A3,3 0 1 1 80,63 A3,3 0 1 1 80,57 Z" />
+    <path android:pathData="M46,12 L114,12 A36,36 0 0 1 150,48 L150,54 A36,36 0 0 1 114,90 L46,90 A36,36 0 0 1 10,54 L10,48 A36,36 0 0 1 46,12 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="20" android:startY="10" android:endX="110" android:endY="100">
+                <item android:offset="0" android:color="#FFFFFFFF" />
+                <item android:offset="0.5" android:color="#FFE9EDF2" />
+                <item android:offset="1" android:color="#FFA9B2BE" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:strokeColor="#38000000" android:strokeWidth="1.6" android:pathData="M12,42 L148,42" />
+    <path android:fillColor="#E6FFFFFF" android:pathData="M19,44 C19,28 30,18 50,16.5 C38,21 29,30 26,44 C25,48 19,48 19,44 Z" />
+    <path android:strokeColor="#29000000" android:strokeWidth="1.4" android:pathData="M46,12 L114,12 A36,36 0 0 1 150,48 L150,54 A36,36 0 0 1 114,90 L46,90 A36,36 0 0 1 10,54 L10,48 A36,36 0 0 1 46,12 Z" />
+    <path android:fillColor="#FF5FD38A" android:pathData="M80,60 A3.5,3.5 0 1 1 80,67 A3.5,3.5 0 1 1 80,60 Z" />
 </vector>

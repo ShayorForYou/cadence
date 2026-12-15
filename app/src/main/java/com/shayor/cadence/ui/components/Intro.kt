@@ -90,8 +90,8 @@ fun Intro(onDone: () -> Unit) {
             },
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
-                BudArt(right = false, modifier = Modifier.size(width = 46.dp, height = 74.dp))
-                BudArt(right = true, modifier = Modifier.size(width = 46.dp, height = 74.dp))
+                BudArt(right = false, modifier = Modifier.size(width = 50.dp, height = 70.dp))
+                BudArt(right = true, modifier = Modifier.size(width = 50.dp, height = 70.dp))
             }
             Spacer(Modifier.height(26.dp))
             Text(

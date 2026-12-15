@@ -6,6 +6,6 @@
         <item name="android:windowSplashScreenBackground">@color/ink</item>
         <!-- Short and never held: Android dismisses it as soon as the first frame is ready. -->
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_animated</item>
-        <item name="android:windowSplashScreenAnimationDuration">650</item>
+        <item name="android:windowSplashScreenAnimationDuration">800</item>
     </style>
 </resources>

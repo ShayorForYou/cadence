@@ -72,6 +72,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.shayor.cadence.ui.theme.Cadence
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalLayoutDirection
 
 val PanelShape = CardShape
 
@@ -108,6 +110,9 @@ fun Modifier.reveal(): Modifier {
     return graphicsLayer {
         val p = progress.value
         alpha = p.coerceIn(0f, 1f)
+        // The fade goes onto each draw instead of an offscreen copy of the item: a page entering
+        // would otherwise cost one render pass per card for every frame of its stagger.
+        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
         translationY = (1f - p) * 22.dp.toPx()
         val s = 0.97f + 0.03f * p
         scaleX = s
@@ -136,10 +141,10 @@ fun Panel(
 @Composable
 fun SectionLabel(text: String, modifier: Modifier = Modifier, tag: String? = null, tagIcon: ImageVector? = null) {
     Row(
-        modifier.reveal().padding(start = 6.dp, top = 22.dp, bottom = 10.dp),
+        modifier.reveal().padding(start = 8.dp, top = 24.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text, style = MaterialTheme.typography.labelMedium, color = Cadence.colors.textDim)
+        Text(text, style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp, fontWeight = androidx.compose.ui.text.font.FontWeight(700)), color = Cadence.colors.text)
         if (tag != null) {
             Spacer(Modifier.width(8.dp))
             Tag(tag, tagIcon)
@@ -204,10 +209,10 @@ fun CadenceButton(
     val scope = rememberCoroutineScope()
     Row(
         modifier
-            .pressScale(source)
+            .liquidPress(source, to = 1.04f)
             .heightIn(min = 52.dp)
             .then(if (filled) Modifier.accentFill(CircleShape) else Modifier.glass(CircleShape, c.glassStrong))
-            .clickable(source, indication = null, enabled = enabled, role = Role.Button) {
+            .clickable(source, indication = androidx.compose.foundation.LocalIndication.current, enabled = enabled, role = Role.Button) {
                 haptics.performHapticFeedback(HapticFeedbackType.VirtualKey)
                 if (wiggleIcon) {
                     scope.launch {
@@ -234,9 +239,16 @@ fun CadenceButton(
     }
 }
 
+/** Room around a segmented control for its lens to lift and swell into. */
+private val SegRoom = 8.dp
+private val SegPad = 4.dp
+
 /**
- * Equal-width options on a muted track. The highlight is one pill that glides between options;
- * it's drawn behind the row, so the slide costs a redraw per frame and nothing more.
+ * Equal-width options on a recessed track, with the choice marked by a lens of liquid glass. Choosing
+ * another, the lens glides there, stretching on the way (front first, back catching up) and lifting
+ * a little as it travels; held, it lifts into clear glass that magnifies the option beneath it, and
+ * it can be dragged along the track like iOS's, ticking past each option. Options show a [glyph]
+ * (which animates when chosen) or an [icon] above their name.
  */
 @Composable
 fun <T> Segmented(
@@ -246,73 +258,108 @@ fun <T> Segmented(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
     icon: ((T) -> ImageVector)? = null,
+    glyph: ((T) -> com.shayor.cadence.ui.icons.Glyph)? = null,
 ) {
     val c = Cadence.colors
     val haptics = LocalHapticFeedback.current
     val index = options.indexOf(selected)
-    val position = remember { Animatable(index.coerceAtLeast(0).toFloat()) }
-    val shown = remember { Animatable(if (index >= 0) 1f else 0f) }
-    LaunchedEffect(index) {
-        if (index >= 0) {
-            launch { shown.animateTo(1f, tween(200)) }
-            position.animateTo(index.toFloat(), spring(dampingRatio = 0.7f, stiffness = 360f))
-        } else {
-            shown.animateTo(0f, tween(150))
-        }
+    val n = options.size.coerceAtLeast(1)
+    val picker = rememberLiquidPicker(index)
+    val shown by animateFloatAsState(if (index >= 0) 1f else 0f, tween(200), label = "seg-shown")
+    val lift by animateFloatAsState(if (picker.held) 1f else 0f, LiftSpring, label = "seg-lift")
+    val rtl = LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    val tall = icon != null || glyph != null
+
+    fun Density.slotWidth(width: Float) = (width - 2 * (SegRoom + SegPad).toPx()) / n
+    fun Density.lens(size: Size): Lens? {
+        if (shown <= 0.01f) return null
+        val w = slotWidth(size.width)
+        val stretch = picker.stretch.coerceAtMost(1.5f)
+        val raised = maxOf(lift, (stretch * 2f).coerceAtMost(1f) * 0.7f)
+        val along = picker.middle + 0.5f
+        val x = (SegRoom + SegPad).toPx() + w * (if (rtl) n - along else along)
+        val h = size.height - 2 * (SegRoom + SegPad).toPx()
+        return Lens(
+            center = Offset(x, size.height / 2f),
+            half = Size(w / 2f + picker.stretch * w / 2f + 4.dp.toPx() * raised, h / 2f * (1f - 0.14f * stretch.coerceAtMost(1f)) + 4.dp.toPx() * raised),
+            lift = raised,
+            radius = (if (tall) 18.dp else 14.dp).toPx() + 4.dp.toPx() * raised,
+        )
     }
-    val trackShape = RoundedCornerShape(20.dp)
-    Row(
+
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    Box(
         modifier
             .fillMaxWidth()
-            .clip(trackShape)
-            .background(c.well)
-            .border(1.dp, androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.Black.copy(alpha = if (c.dark) 0.15f else 0.04f), c.rimLow)), trackShape)
-            .drawBehind {
-                // A glass lens that glides to the choice and stretches as it travels.
-                val pad = 4.dp.toPx()
-                val n = options.size.coerceAtLeast(1)
-                val itemW = (size.width - pad * 2) / n
-                drawLens(
-                    c,
-                    androidx.compose.ui.geometry.Rect(Offset(pad + position.value * itemW, pad), Size(itemW, size.height - pad * 2)),
-                    velocity = position.velocity,
-                    alpha = shown.value,
-                    corner = 16.dp.toPx(),
-                )
-            }
-            .padding(4.dp),
-    ) {
-        options.forEachIndexed { i, option ->
-            val isOn = i == index
-            // Animate the selection, not the colours: a theme change then snaps instead of
-            // recomposing every segment for a few hundred milliseconds.
-            val on by animateFloatAsState(if (isOn) 1f else 0f, tween(240), label = "seg-on")
-            val fg = lerp(c.textDim, c.text, on)
-            val iconTint = lerp(c.textDim, c.accent, on)
-            Column(
-                Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(16.dp))
-                    .selectable(isOn, interactionSource = null, indication = null, role = Role.Tab) {
-                        if (!isOn) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                        onSelect(option)
+            .liquidPick(
+                picker, n,
+                current = { index },
+                slotAt = { x, width ->
+                    with(density) {
+                        val w = slotWidth(width + 2 * SegRoom.toPx())
+                        val f = (x - SegPad.toPx()) / w - 0.5f
+                        if (rtl) n - 1 - f else f
                     }
-                    .padding(vertical = if (icon != null) 12.dp else 11.dp, horizontal = 4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                if (icon != null) {
-                    val scale by animateFloatAsState(if (isOn) 1.1f else 1f, spring(dampingRatio = 0.45f, stiffness = 500f), label = "seg-icon")
-                    Icon(icon(option), null, tint = iconTint, modifier = Modifier.size(22.dp).graphicsLayer { scaleX = scale; scaleY = scale })
-                    Spacer(Modifier.height(6.dp))
-                }
-                androidx.compose.foundation.text.BasicText(
-                    label(option),
-                    style = MaterialTheme.typography.labelMedium.copy(color = fg, textAlign = TextAlign.Center),
-                    maxLines = 1,
-                    autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(
-                        minFontSize = 9.sp, maxFontSize = MaterialTheme.typography.labelMedium.fontSize,
+                },
+                onTick = { haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick) },
+                onPick = { i -> haptics.performHapticFeedback(HapticFeedbackType.SegmentTick); onSelect(options[i]) },
+            )
+            .glassRoom(SegRoom)
+            .liquidLens(c) { lens(it) }
+            .drawBehind {
+                val room = SegRoom.toPx()
+                val track = Size(size.width - 2 * room, size.height - 2 * room)
+                val r = CornerRadius((if (tall) 22.dp else 18.dp).toPx())
+                drawRoundRect(c.well, Offset(room, room), track, r)
+                drawRoundRect(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(Color.Black.copy(alpha = if (c.dark) 0.20f else 0.05f), c.rimLow),
+                        startY = room, endY = room + track.height,
                     ),
+                    Offset(room, room), track, r,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()),
                 )
+                lens(size)?.let { drawLensBody(it, c.lens.copy(alpha = c.lens.alpha * shown), c, clear = 0.15f) }
+            }
+            .padding(SegRoom)
+            .padding(SegPad),
+    ) {
+        Row(Modifier.fillMaxWidth()) {
+            options.forEachIndexed { i, option ->
+                val isOn = i == index
+                // Animate the selection, not the colours: a theme change then snaps instead of
+                // recomposing every segment for a few hundred milliseconds.
+                val on by animateFloatAsState(if (isOn) 1f else 0f, tween(240), label = "seg-on")
+                val fg = lerp(c.textDim, c.text, on)
+                val iconTint = lerp(c.textDim, c.accent, on)
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .selectable(isOn, interactionSource = null, indication = null, role = Role.Tab) {
+                            if (!isOn) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            onSelect(option)
+                        }
+                        .padding(vertical = if (tall) 12.dp else 11.dp, horizontal = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    if (glyph != null) {
+                        com.shayor.cadence.ui.icons.GlyphIcon(glyph(option), isOn, iconTint, size = 24.dp)
+                        Spacer(Modifier.height(6.dp))
+                    } else if (icon != null) {
+                        val scale by animateFloatAsState(if (isOn) 1.1f else 1f, spring(dampingRatio = 0.45f, stiffness = 500f), label = "seg-icon")
+                        Icon(icon(option), null, tint = iconTint, modifier = Modifier.size(22.dp).graphicsLayer { scaleX = scale; scaleY = scale })
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    androidx.compose.foundation.text.BasicText(
+                        label(option),
+                        style = MaterialTheme.typography.labelMedium.copy(color = fg, textAlign = TextAlign.Center),
+                        maxLines = 1,
+                        autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(
+                            minFontSize = 9.sp, maxFontSize = MaterialTheme.typography.labelMedium.fontSize,
+                        ),
+                    )
+                }
             }
         }
     }
@@ -346,12 +393,13 @@ fun SwitchRow(
 ) {
     val c = Cadence.colors
     val haptics = LocalHapticFeedback.current
+    val source = remember { MutableInteractionSource() }
     Row(
         Modifier
             .fillMaxWidth()
             .bleed(RowBleed)
             .clip(RoundedCornerShape(14.dp))
-            .toggleable(checked, enabled = enabled, role = Role.Switch) {
+            .toggleable(checked, interactionSource = source, indication = androidx.compose.foundation.LocalIndication.current, enabled = enabled, role = Role.Switch) {
                 haptics.performHapticFeedback(if (it) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff)
                 onChange(it)
             }
@@ -369,7 +417,7 @@ fun SwitchRow(
                 Text(caption, style = MaterialTheme.typography.bodySmall, color = c.textDim)
             }
         }
-        GlassToggle(checked, enabled = enabled)
+        GlassToggle(checked, enabled = enabled, interaction = source, onChange = onChange)
     }
 }
 
@@ -542,9 +590,9 @@ fun Pill(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon:
     val fg = if (filled) c.onAccent else c.accent
     Row(
         modifier
-            .pressScale(source)
+            .liquidPress(source, to = 1.08f)
             .then(if (filled) Modifier.accentFill(CircleShape) else Modifier.glass(CircleShape, c.glassStrong))
-            .clickable(source, indication = ripple(), role = Role.Button) {
+            .clickable(source, indication = androidx.compose.foundation.LocalIndication.current, role = Role.Button) {
                 haptics.performHapticFeedback(HapticFeedbackType.VirtualKey)
                 onClick()
             }
@@ -600,14 +648,40 @@ fun MiniCurve(gains: List<Int>, min: Int, max: Int, active: Boolean, modifier: M
     }
 }
 
+/**
+ * An icon on a small tile of tinted glass, as in a settings list: the accent, lit from the top with
+ * a soft gloss and a bright rim, and a glyph on it in the accent's own contrast colour.
+ */
 @Composable
 fun IconBadge(icon: ImageVector, modifier: Modifier = Modifier, size: Dp = 38.dp) {
     val c = Cadence.colors
+    val shape = RoundedCornerShape(size * 0.3f)
+    val top = lerp(c.accent, Color.White, if (c.dark) 0.10f else 0.22f)
+    val bottom = lerp(c.accent, Color.Black, if (c.dark) 0.22f else 0.12f)
     Box(
-        modifier.size(size).clip(RoundedCornerShape(size * 0.32f)).background(c.accentSoft),
+        modifier
+            .size(size)
+            .clip(shape)
+            .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(top, bottom)))
+            .drawBehind {
+                // A gloss across the top half, like light on a glass tile.
+                drawRoundRect(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0f)),
+                        endY = this.size.height * 0.55f,
+                    ),
+                    size = Size(this.size.width, this.size.height * 0.55f),
+                    cornerRadius = CornerRadius(this.size.width * 0.3f),
+                )
+            }
+            .border(
+                1.dp,
+                androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.05f))),
+                shape,
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, null, tint = c.accent, modifier = Modifier.size(size * 0.5f))
+        Icon(icon, null, tint = c.onAccent, modifier = Modifier.size(size * 0.52f))
     }
 }
 

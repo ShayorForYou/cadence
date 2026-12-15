@@ -77,6 +77,7 @@ import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Earbuds
 import androidx.compose.material.icons.rounded.Hearing
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material3.Icon
 import androidx.compose.ui.text.style.TextOverflow
 import com.shayor.cadence.ui.components.glassChip
@@ -256,8 +257,18 @@ private fun NotificationsPanel(vm: CadenceViewModel) {
                     vm.setConnectNotice(on)
                 }
             },
-            caption = "Battery and noise control while they're connected. Swipe it away any time; nothing runs in the background.",
+            caption = "Battery and noise control while they're connected. Swipe it away any time.",
             icon = Icons.Rounded.NotificationsActive,
+        )
+        val live by vm.liveBattery.collectAsStateWithLifecycle()
+        com.shayor.cadence.ui.components.Hairline(Modifier.padding(vertical = 6.dp))
+        SwitchRow(
+            title = "Live battery",
+            checked = live && wanted && allowed,
+            onChange = vm::setLiveBattery,
+            enabled = wanted && allowed,
+            caption = "Keeps the notification's levels current as they change. Uses very little battery, but other earbud apps can't connect while it's on.",
+            icon = Icons.Rounded.Bolt,
         )
     }
 }

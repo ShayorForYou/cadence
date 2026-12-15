@@ -2,6 +2,9 @@ package com.shayor.cadence.ui.screens
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -19,6 +22,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import kotlinx.coroutines.delay
@@ -120,15 +124,25 @@ import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.shayor.cadence.ui.components.GlassBackdrop
-import com.shayor.cadence.ui.components.drawLens
+import com.shayor.cadence.ui.components.drawLensBody
+import com.shayor.cadence.ui.components.Lens
+import com.shayor.cadence.ui.components.LiftSpring
+import com.shayor.cadence.ui.components.liquidLens
+import com.shayor.cadence.ui.components.liquidPick
+import com.shayor.cadence.ui.components.rememberLiquidPicker
+import com.shayor.cadence.ui.icons.Glyph
+import com.shayor.cadence.ui.icons.GlyphIcon
+import androidx.compose.ui.unit.Density
 import com.shayor.cadence.ui.components.glass
 import com.shayor.cadence.ui.components.glassChip
+import com.shayor.cadence.ui.components.liquidPress
+import androidx.compose.animation.core.animateFloat
 
-private enum class Tab(val title: String, val icon: ImageVector) {
-    Home("Home", Icons.Rounded.Home),
-    Sound("Sound", Icons.Rounded.GraphicEq),
-    Controls("Controls", Icons.Rounded.TouchApp),
-    Settings("Settings", Icons.Rounded.Settings),
+private enum class Tab(val title: String, val glyph: Glyph) {
+    Home("Home", Glyph.Home),
+    Sound("Sound", Glyph.Sound),
+    Controls("Controls", Glyph.Controls),
+    Settings("Settings", Glyph.Settings),
 }
 
 @Composable
@@ -163,18 +177,32 @@ fun MainScreen(vm: CadenceViewModel, onPair: () -> Unit, onOpenSettings: () -> U
                     drawLayer(backdrop.layer)
                 },
         ) {
-        GlassBackdrop()
+        GlassBackdrop(phase = tab.ordinal)
         Box(Modifier.fillMaxSize()) {
             AnimatedContent(
                 targetState = tab,
-                // Content staggers in by itself (see reveal()), so the tab change is a quick fade.
-                transitionSpec = { fadeIn(tween(180, delayMillis = 40)) togetherWith fadeOut(tween(110)) },
+                // Content staggers in by itself (see reveal()), so the tab change is a quick fade. The
+                // fade is applied to each draw (not fadeIn/fadeOut, which put both whole pages through
+                // offscreen buffers for every frame of the change).
+                transitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
                 label = "tab",
             ) { t ->
+                val fade by transition.animateFloat(
+                    transitionSpec = { if (targetState == EnterExitState.Visible) tween(180, delayMillis = 40) else tween(110) },
+                    label = "tab-fade",
+                ) { if (it == EnterExitState.Visible) 1f else 0f }
                 CompositionLocalProvider(LocalReveal provides remember { RevealOrder() }) {
                 // The status bar inset sits outside the scroll, so content stops below it. The page
                 // is at least one screen tall, so an empty state can centre itself with weighted spacers.
-                androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding()) {
+                androidx.compose.foundation.layout.BoxWithConstraints(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            alpha = fade
+                            compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
+                        }
+                        .statusBarsPadding(),
+                ) {
                 val screen = maxHeight
                 Column(
                     Modifier
@@ -230,7 +258,76 @@ fun MainScreen(vm: CadenceViewModel, onPair: () -> Unit, onOpenSettings: () -> U
             }
         }
         }
+        BottomFrost(backdrop, Modifier.align(Alignment.BottomCenter))
         CadenceNavBar(tab, onSelect = { tab = it }, backdrop = backdrop, modifier = Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+/**
+ * The page's bottom edge, frosted, as iOS does under its tab bar: content passing behind and below
+ * the bar is blurred and veiled instead of running sharp underneath it. It begins at the bar's top
+ * edge, so nothing above the bar is touched. On Android 12+
+ * it's the page layer again, blurred and faded in by a gradient mask; before that, a soft veil.
+ * It only draws, so taps still reach the page through it.
+ */
+@Composable
+private fun BottomFrost(backdrop: Backdrop, modifier: Modifier = Modifier) {
+    val c = Cadence.colors
+    val frosted = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    Box(modifier.fillMaxWidth().onGloballyPositioned { origin = it.positionInRoot() }) {
+        if (frosted) {
+            // Starts at the bar's top edge (nothing above it), firming up by the bar's middle.
+            val fade = remember { Brush.verticalGradient(0f to Color.Transparent, 0.35f to Color.Black, 1f to Color.Black) }
+            Box(Modifier.matchParentSize().frost(backdrop, 14.dp, { origin }, fade))
+        }
+        // A veil of the background over it, deepening toward the bottom.
+        Box(
+            Modifier
+                .matchParentSize()
+                .background(
+                    Brush.verticalGradient(
+                        0f to c.background.copy(alpha = 0f),
+                        0.4f to c.background.copy(alpha = if (frosted) 0.35f else 0.7f),
+                        1f to c.background.copy(alpha = if (frosted) 0.6f else 0.92f),
+                    ),
+                ),
+        )
+        Column {
+            Spacer(Modifier.height(NavBarHeight + 12.dp))
+            Spacer(Modifier.navigationBarsPadding())
+        }
+    }
+}
+
+/** Frost is rendered at 1/[FrostScale] resolution: after a blur this wide it looks the same, at a sixteenth of the pixels. */
+private const val FrostScale = 4f
+
+/**
+ * The page behind ([backdrop], as last drawn), blurred by [radius] and drawn in this element's
+ * place, whose top-left is at [origin] on screen: glass frost. [fade], if given, masks it (opaque
+ * where the brush is). It takes one small offscreen pass, and redraws only when the page does.
+ */
+@Composable
+private fun Modifier.frost(backdrop: Backdrop, radius: androidx.compose.ui.unit.Dp, origin: () -> Offset, fade: Brush? = null): Modifier {
+    val layer = rememberGraphicsLayer()
+    val blurPx = with(LocalDensity.current) { radius.toPx() } / FrostScale
+    val blur = remember(blurPx) { BlurEffect(blurPx, blurPx, TileMode.Clamp) }
+    return drawBehind {
+        val small = androidx.compose.ui.unit.IntSize(
+            kotlin.math.ceil(size.width / FrostScale).toInt().coerceAtLeast(1),
+            kotlin.math.ceil(size.height / FrostScale).toInt().coerceAtLeast(1),
+        )
+        layer.renderEffect = blur
+        layer.clip = true
+        val shift = backdrop.origin - origin()
+        layer.record(small) {
+            scale(1f / FrostScale, 1f / FrostScale, pivot = Offset.Zero) {
+                translate(shift.x, shift.y) { drawLayer(backdrop.layer) }
+            }
+            if (fade != null) drawRect(fade, blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+        }
+        scale(FrostScale, FrostScale, pivot = Offset.Zero) { drawLayer(layer) }
     }
 }
 
@@ -315,42 +412,90 @@ fun linkLabel(link: LinkState): String = when (link) {
     LinkState.Disconnected -> "Not connected"
 }
 
-/** Name of the current device; tap to switch. */
+/**
+ * The current device as the page's large title, with its state beside a small light (lit when
+ * connected, breathing while it connects), and a glass button to switch devices. Tapping the name
+ * switches too.
+ */
 @Composable
 fun DeviceHeader(device: AudioDevice?, status: String, onClick: () -> Unit) {
     val c = Cadence.colors
+    val source = remember { MutableInteractionSource() }
     Row(
         Modifier
             .reveal()
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 8.dp),
+            .padding(start = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(48.dp).glassChip(), contentAlignment = Alignment.Center) {
-            Icon(device?.let { kindIcon(it.kind) } ?: Icons.Rounded.Earbuds, null, tint = c.accent, modifier = Modifier.size(24.dp))
-        }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
+        Column(
+            Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(16.dp))
+                .clickable(onClickLabel = "Switch device", onClick = onClick),
+        ) {
+            Text(
+                device?.name ?: "No device",
+                style = MaterialTheme.typography.displaySmall,
+                color = c.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    device?.name ?: "No device",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = c.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                Icon(Icons.Rounded.KeyboardArrowDown, "Switch device", tint = c.textDim, modifier = Modifier.size(22.dp))
+                StatusLight(device?.link)
+                Spacer(Modifier.width(8.dp))
+                AnimatedContent(
+                    targetState = status,
+                    transitionSpec = { (fadeIn(tween(260)) + slideInVertically(tween(260)) { it / 3 }) togetherWith fadeOut(tween(140)) },
+                    label = "status",
+                ) { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.textDim, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
-            AnimatedContent(
-                targetState = status,
-                transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(140)) },
-                label = "status",
-            ) { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.textDim) }
+        }
+        Spacer(Modifier.width(12.dp))
+        // A glass capsule: the device's icon and a chevron side by side, on one centre line.
+        Row(
+            Modifier
+                .liquidPress(source, to = 1.08f)
+                .height(44.dp)
+                .glassChip(CircleShape)
+                .clickable(source, indication = androidx.compose.foundation.LocalIndication.current, role = Role.Button, onClickLabel = "Switch device", onClick = onClick)
+                .padding(start = 13.dp, end = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(device?.let { kindIcon(it.kind) } ?: Icons.Rounded.Earbuds, null, tint = c.accent, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(4.dp))
+            Icon(Icons.Rounded.KeyboardArrowDown, null, tint = c.textDim, modifier = Modifier.size(18.dp))
         }
     }
+}
+
+/** A small light for the link: green and steady when connected, breathing while it connects, grey otherwise. */
+@Composable
+private fun StatusLight(link: LinkState?) {
+    val c = Cadence.colors
+    val color = when (link) {
+        LinkState.Connected -> Color(0xFF4FC27E)
+        LinkState.Connecting, LinkState.Disconnecting -> Color(0xFFE0A84F)
+        else -> c.textDim.copy(alpha = 0.6f)
+    }
+    val busy = link == LinkState.Connecting || link == LinkState.Disconnecting
+    val breath = if (busy) {
+        androidx.compose.animation.core.rememberInfiniteTransition(label = "light").animateFloat(
+            0.3f, 1f,
+            androidx.compose.animation.core.infiniteRepeatable(tween(900), androidx.compose.animation.core.RepeatMode.Reverse),
+            label = "light-t",
+        )
+    } else null
+    Box(
+        Modifier.size(14.dp).drawBehind {
+            val b = breath?.value ?: 1f
+            if (link == LinkState.Connected || busy) {
+                drawCircle(Brush.radialGradient(listOf(color.copy(alpha = 0.45f * b), Color.Transparent)), size.minDimension / 2f)
+            }
+            drawCircle(color, 3.5.dp.toPx())
+        },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -362,7 +507,7 @@ private fun DeviceSheet(vm: CadenceViewModel, selected: AudioDevice?, onDismiss:
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = c.surface,
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp),
         scrimColor = Color.Black.copy(alpha = 0.32f),
         dragHandle = { SheetHandle() },
     ) {
@@ -424,16 +569,12 @@ private fun rememberBackdrop(): Backdrop {
 }
 
 /**
- * The floating tab bar: a capsule of frosted glass, lit from behind. The page behind it shows
- * through blurred (a live blur needs Android 12; older phones get the same capsule in solid
- * glass), under a thin tint and a light rim. Every tab keeps its icon and name.
- *
- * The chosen tab has no container. A pool of accent light glows up through the frost beneath it,
- * brightest in a small soft core on the bar's lower edge, like a lamp under the glass. Moving to
- * another tab, the light travels there: its leading edge goes first, the tail follows, so the
- * glow smears across the bar and gathers again, and the light blooms once as it
- * lands. A tab dips under the finger. All of the motion is drawn from three Animatables read in
- * the draw phase: a change costs a redraw per frame for about half a second and nothing at rest.
+ * The floating tab bar, after iOS: a capsule of frosted glass (the page behind shows through
+ * blurred, on Android 12+) with the chosen tab marked by a lens of liquid glass. Choosing another tab,
+ * the lens glides over, stretching on the way; pressed, it lifts into clear glass that magnifies the
+ * icon beneath; and it can be dragged along the bar, ticking past each tab, to drop on one. Each tab's
+ * icon does its own small move when it's chosen. All of it is drawn from Animatables read in the
+ * draw phase: a change costs a redraw per frame and nothing at rest.
  */
 @Composable
 private fun CadenceNavBar(current: Tab, onSelect: (Tab) -> Unit, backdrop: Backdrop, modifier: Modifier = Modifier) {
@@ -441,26 +582,28 @@ private fun CadenceNavBar(current: Tab, onSelect: (Tab) -> Unit, backdrop: Backd
     val haptics = LocalHapticFeedback.current
     val tabs = Tab.entries
     val index = tabs.indexOf(current)
-    val lead = remember { Animatable(index.toFloat()) }
-    val tail = remember { Animatable(index.toFloat()) }
-    val bloom = remember { Animatable(0f) }
-    LaunchedEffect(index) {
-        if (lead.targetValue == index.toFloat() && tail.targetValue == index.toFloat()) return@LaunchedEffect
-        launch { lead.animateTo(index.toFloat(), spring(dampingRatio = 0.82f, stiffness = 480f)) }
-        launch { tail.animateTo(index.toFloat(), spring(dampingRatio = 0.9f, stiffness = 190f)) }
-        launch {
-            delay(140)
-            bloom.snapTo(1f)
-            bloom.animateTo(0f, tween(700, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
-        }
-    }
+    val picker = rememberLiquidPicker(index)
+    val lift by animateFloatAsState(if (picker.held) 1f else 0f, LiftSpring, label = "tab-lift")
     val shape = RoundedCornerShape(NavBarHeight / 2)
     val frosted = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S
-    val tint = if (frosted) c.glassFloat.copy(alpha = if (c.dark) 0.62f else 0.66f) else c.glassFloat
-    val glowCore = c.accent.copy(alpha = if (c.dark) 0.24f else 0.18f)
-    val glowEdge = c.accent.copy(alpha = if (c.dark) 0.07f else 0.06f)
-    val lamp = (if (c.dark) lerp(c.accent, Color.White, 0.35f) else c.accent).copy(alpha = if (c.dark) 0.36f else 0.30f)
+    val tint = if (frosted) c.glassFloat.copy(alpha = if (c.dark) 0.66f else 0.7f) else c.glassFloat
+    val lensTint = if (c.dark) Color.White.copy(alpha = 0.13f) else Color.White.copy(alpha = 0.92f)
+    val inset = 5.dp
     var barOrigin by remember { mutableStateOf(Offset.Zero) }
+
+    fun Density.lens(size: Size): Lens {
+        val pad = inset.toPx()
+        val slot = (size.width - 2 * pad) / tabs.size
+        val stretch = picker.stretch.coerceAtMost(1.5f)
+        val raised = maxOf(lift, (stretch * 2f).coerceAtMost(1f) * 0.75f)
+        val h = size.height - 2 * pad
+        return Lens(
+            center = Offset(pad + slot * (picker.middle + 0.5f), size.height / 2f),
+            half = Size(slot / 2f + picker.stretch * slot / 2f + 3.dp.toPx() * raised, h / 2f * (1f - 0.12f * stretch.coerceAtMost(1f)) + 1.5.dp.toPx() * raised),
+            lift = raised,
+        )
+    }
+
     Box(
         modifier
             .fillMaxWidth()
@@ -471,76 +614,29 @@ private fun CadenceNavBar(current: Tab, onSelect: (Tab) -> Unit, backdrop: Backd
             Modifier
                 .fillMaxWidth()
                 .height(NavBarHeight)
-                .shadow(14.dp, shape, clip = false, ambientColor = c.shadow, spotColor = c.shadow)
+                .shadow(16.dp, shape, clip = false, ambientColor = c.shadow, spotColor = c.shadow)
                 .clip(shape)
                 .onGloballyPositioned { barOrigin = it.positionInRoot() },
         ) {
-            if (frosted) {
-                val radius = with(LocalDensity.current) { 26.dp.toPx() }
-                val blur = remember(radius) { BlurEffect(radius, radius, TileMode.Clamp) }
-                // The page, drawn again in the bar's place and blurred: the frost.
-                Box(
-                    Modifier
-                        .matchParentSize()
-                        .graphicsLayer { renderEffect = blur; clip = true }
-                        .drawBehind {
-                            val shift = backdrop.origin - barOrigin
-                            translate(shift.x, shift.y) { drawLayer(backdrop.layer) }
-                        },
-                )
-            }
+            // The page, drawn again in the bar's place and blurred: the frost.
+            if (frosted) Box(Modifier.matchParentSize().frost(backdrop, 30.dp, { barOrigin }))
+            val density = LocalDensity.current
             Row(
                 Modifier
                     .fillMaxSize()
+                    .liquidPick(
+                        picker, tabs.size,
+                        current = { index },
+                        slotAt = { x, w -> with(density) { (x - inset.toPx()) / ((w - 2 * inset.toPx()) / tabs.size) - 0.5f } },
+                        onTick = { haptics.performHapticFeedback(HapticFeedbackType.SegmentFrequentTick) },
+                        onPick = { i -> haptics.performHapticFeedback(HapticFeedbackType.SegmentTick); onSelect(tabs[i]) },
+                    )
+                    .liquidLens(c) { lens(it) }
                     .glass(shape, fill = tint)
                     // Light themes: a fine dark hairline, so the bar never melts into a white card.
                     .then(if (c.dark) Modifier else Modifier.border(1.dp, Color.Black.copy(alpha = 0.06f), shape))
-                    .drawBehind {
-                        val inset = 6.dp.toPx()
-                        val slot = (size.width - inset * 2) / tabs.size
-                        fun cx(p: Float) = inset + slot * (p + 0.5f)
-                        val a = cx(minOf(lead.value, tail.value))
-                        val b = cx(maxOf(lead.value, tail.value))
-                        val mid = (a + b) / 2f
-                        val span = b - a
-                        val lift = bloom.value
-                        // The pool of light: an ellipse rising from the bar's lower edge, wider
-                        // while the light is spread between two tabs, brighter for a beat on landing.
-                        val ry = size.height * (1.05f + 0.12f * lift)
-                        val rx = slot * 0.66f + span / 2f
-                        val source = Offset(mid, size.height * 1.04f)
-                        withTransform({ scale(rx / ry, 1f, source) }) {
-                            drawCircle(
-                                Brush.radialGradient(
-                                    0f to glowCore,
-                                    0.45f to glowEdge,
-                                    1f to Color.Transparent,
-                                    center = source,
-                                    radius = ry,
-                                ),
-                                ry, source,
-                                alpha = ((1f + 0.3f * lift) * (1f - 0.25f * (span / slot).coerceIn(0f, 1f))).coerceIn(0f, 1f),
-                            )
-                        }
-                        // The lamp itself: a small bright core on the lower edge, soft all round,
-                        // so the light has a source without any hard shape.
-                        val coreY = 12.dp.toPx() * (1f + 0.2f * lift)
-                        val coreX = 26.dp.toPx() + span / 2f
-                        val edge = Offset(mid, size.height)
-                        withTransform({ scale(coreX / coreY, 1f, edge) }) {
-                            drawCircle(
-                                Brush.radialGradient(
-                                    0f to lamp,
-                                    0.5f to lamp.copy(alpha = lamp.alpha * 0.3f),
-                                    1f to Color.Transparent,
-                                    center = edge,
-                                    radius = coreY,
-                                ),
-                                coreY, edge,
-                            )
-                        }
-                    }
-                    .padding(horizontal = 6.dp),
+                    .drawBehind { drawLensBody(lens(size), lensTint, c, clear = 0.10f) }
+                    .padding(horizontal = inset),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 tabs.forEach { t ->
@@ -548,7 +644,7 @@ private fun CadenceNavBar(current: Tab, onSelect: (Tab) -> Unit, backdrop: Backd
                     val on by animateFloatAsState(if (selected) 1f else 0f, tween(240), label = "tab-on")
                     val source = remember { MutableInteractionSource() }
                     val pressed by source.collectIsPressedAsState()
-                    val press by animateFloatAsState(if (pressed) 0.9f else 1f, spring(dampingRatio = 0.6f, stiffness = 600f), label = "tab-press")
+                    val press by animateFloatAsState(if (pressed) 0.92f else 1f, spring(dampingRatio = 0.5f, stiffness = 600f), label = "tab-press")
                     Column(
                         Modifier
                             .weight(1f)
@@ -558,23 +654,18 @@ private fun CadenceNavBar(current: Tab, onSelect: (Tab) -> Unit, backdrop: Backd
                                 onSelect(t)
                             }
                             .graphicsLayer {
-                                // Dips under the finger; the chosen tab stands a touch taller.
-                                val scale = press * (0.96f + 0.04f * on)
-                                scaleX = scale
-                                scaleY = scale
-                            }
-                            // A little room for the light's source on the lower edge.
-                            .padding(bottom = 2.dp),
+                                scaleX = press
+                                scaleY = press
+                            },
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        // Icon and name sit close together, centred in the bar.
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        Icon(t.icon, null, tint = lerp(c.textDim, c.accent, on), modifier = Modifier.size(22.dp))
-                        Spacer(Modifier.height(1.dp))
+                        GlyphIcon(t.glyph, selected, lerp(c.textDim, c.accent, on), size = 24.dp)
+                        Spacer(Modifier.height(2.dp))
                         Text(
                             t.title,
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = androidx.compose.ui.text.font.FontWeight(if (selected) 600 else 500),
+                                fontWeight = androidx.compose.ui.text.font.FontWeight(if (selected) 650 else 500),
                                 letterSpacing = 0.2.sp,
                             ),
                             color = lerp(c.textDim, c.text, on),

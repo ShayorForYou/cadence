@@ -24,10 +24,15 @@ import com.shayor.cadence.ui.theme.Accents
 import com.shayor.cadence.ui.theme.buildColors
 
 /**
- * The earbuds' notification. It appears when they connect, with battery for each earbud and the
- * case, and stays until it's swiped away or they disconnect. Its four noise buttons change the
- * mode on the spot (see [BudsActionReceiver]). It is an ordinary notification: nothing keeps
- * running behind it, so what it shows is as of the last connect or tap.
+ * The earbuds' notification, drawn as glass. It appears when they connect, with battery for each
+ * earbud and the case, and stays until it's swiped away or they disconnect. Its four noise buttons
+ * change the mode on the spot, and its round button reads the levels again (see
+ * [BudsActionReceiver]).
+ *
+ * It is an ordinary notification: nothing keeps running behind it (holding the earbuds' one control
+ * link all day would lock other apps out and cost battery). So the levels are as of the last read,
+ * and it says when that was. Reads happen on connect, on any tap, on refresh, and continuously
+ * while Cadence is open (see CadenceViewModel).
  */
 object ConnectNotifier {
     const val CHANNEL = "connect_summary"
@@ -36,26 +41,34 @@ object ConnectNotifier {
     const val EXTRA_ADDRESS = "address"
     const val EXTRA_MODE = "mode"
 
-    /** What the notification last showed for a pair of earbuds, kept so a tap can redraw it. */
-    data class Shown(val name: String, val status: OnePlusQuick.Status)
+    const val ACTION_REFRESH = "com.shayor.cadence.notify.REFRESH"
+
+    /** What the notification last showed for a pair of earbuds, and when it was read, kept so a tap can redraw it. */
+    data class Shown(val name: String, val status: OnePlusQuick.Status, val at: Long)
 
     private fun key(address: String) = "notif_shown_$address"
 
-    private fun remember(context: Context, address: String, name: String, status: OnePlusQuick.Status) {
+    private fun remember(context: Context, address: String, name: String, status: OnePlusQuick.Status, at: Long) {
         fun level(pod: Pod) = status.battery[pod]?.let { "${it.percent}:${if (it.charging) 1 else 0}" } ?: "-"
-        val line = listOf(level(Pod.Left), level(Pod.Right), level(Pod.Case), status.noise?.name ?: "-", name).joinToString("|")
+        val line = listOf(level(Pod.Left), level(Pod.Right), level(Pod.Case), status.noise?.name ?: "-", at.toString(), name).joinToString("|")
         context.getSharedPreferences("cadence", Context.MODE_PRIVATE).edit().putString(key(address), line).apply()
     }
 
     fun shown(context: Context, address: String): Shown? {
         val line = context.getSharedPreferences("cadence", Context.MODE_PRIVATE).getString(key(address), null) ?: return null
-        val parts = line.split("|", limit = 5)
-        if (parts.size < 5) return null
+        val parts = line.split("|", limit = 6)
+        if (parts.size < 6) return null
         fun level(text: String) = text.split(":").takeIf { it.size == 2 }
             ?.let { (p, c) -> p.toIntOrNull()?.let { com.shayor.cadence.data.oneplus.Level(it, c == "1") } }
         val battery = listOf(Pod.Left, Pod.Right, Pod.Case).zip(parts.take(3)).mapNotNull { (pod, t) -> level(t)?.let { pod to it } }.toMap()
-        return Shown(parts[4], OnePlusQuick.Status(battery, NoiseMode.entries.firstOrNull { it.name == parts[3] }))
+        return Shown(parts[5], OnePlusQuick.Status(battery, NoiseMode.entries.firstOrNull { it.name == parts[3] }), parts[4].toLongOrNull() ?: 0L)
     }
+
+    /** True while the earbuds' notification is in the shade (not swiped away). */
+    fun isShowing(context: Context, address: String): Boolean =
+        runCatching {
+            context.getSystemService(NotificationManager::class.java)?.activeNotifications?.any { it.id == id(address) } == true
+        }.getOrDefault(false)
 
     /** Takes the notification down (the earbuds disconnected). */
     fun cancel(context: Context, address: String) {
@@ -93,31 +106,66 @@ object ConnectNotifier {
         )
     }
 
-    private fun id(address: String) = 4200 + (address.hashCode() and 0xFFF)
-    /** Icon colour for a mode that isn't on: readable on a light or a dark shade. */
-    private const val QUIET = 0xFF8A9096.toInt()
+    fun id(address: String) = 4200 + (address.hashCode() and 0xFFF)
 
     @android.annotation.SuppressLint("MissingPermission") // canPost() is checked first.
     /**
-     * Shows (or redraws) the notification. [working] marks a tap still on its way to the earbuds;
+     * Shows (or redraws) the notification. [at] is when [status] was read from the earbuds (keep the
+     * old time when redrawing old levels); [working] marks a tap still on its way to the earbuds;
      * [note] is a line under the noise buttons saying why one didn't take.
      */
-    fun post(context: Context, address: String, name: String, status: OnePlusQuick.Status, note: String? = null, working: Boolean = false) {
+    fun post(
+        context: Context,
+        address: String,
+        name: String,
+        status: OnePlusQuick.Status,
+        note: String? = null,
+        working: String? = null,
+        at: Long = System.currentTimeMillis(),
+    ) {
         if (!canPost(context)) return
+        NotificationManagerCompat.from(context).notify(id(address), build(context, address, name, status, note, working, at))
+    }
+
+    /** The notification itself, for [post] and for the live battery service's startForeground. */
+    fun build(
+        context: Context,
+        address: String,
+        name: String,
+        status: OnePlusQuick.Status,
+        note: String? = null,
+        working: String? = null,
+        at: Long = System.currentTimeMillis(),
+    ): android.app.Notification {
         ensureChannel(context)
-        remember(context, address, name, status)
+        val live = LiveBattery.running == address
+        remember(context, address, name, status, at)
         // The accent tuned for the shade's light or dark look, exactly as the app does.
         val night = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
             android.content.res.Configuration.UI_MODE_NIGHT_YES
         val picked = context.getSharedPreferences("cadence", Context.MODE_PRIVATE).getInt("accent", Accents.Default.toArgb())
         val colors = buildColors(androidx.compose.ui.graphics.Color(picked), night)
         val accent = colors.accent.toArgb()
-        val onAccent = colors.onAccent.toArgb()
+        val charge = 0xFF4FC27E.toInt()
+        val low = 0xFFD9826F.toInt()
+        val quiet = ContextCompat.getColor(context, R.color.notif_quiet)
 
         val left = status.battery[Pod.Left]
         val right = status.battery[Pod.Right]
         val case = status.battery[Pod.Case]
         fun pct(p: Int?) = p?.let { "$it%" } ?: "–"
+        // Collapsed, room is tight: the % sign drops to a smaller size, so the noise mode keeps its full name.
+        fun mini(p: Int?): CharSequence = p?.let {
+            android.text.SpannableString("$it%").apply {
+                setSpan(android.text.style.RelativeSizeSpan(0.72f), length - 1, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        } ?: "–"
+        fun tone(l: com.shayor.cadence.data.oneplus.Level?) = when {
+            l?.charging == true -> charge
+            l != null && l.percent <= 20 -> low
+            else -> accent
+        }
+        val time = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(at))
         val summary = buildList {
             add("L ${pct(left?.percent)}")
             add("R ${pct(right?.percent)}")
@@ -125,23 +173,39 @@ object ConnectNotifier {
             status.noise?.let { add(shortName(it)) }
         }.joinToString(" · ")
 
+        val refresh = PendingIntent.getBroadcast(
+            context, (address + "refresh").hashCode(),
+            Intent(context, BudsActionReceiver::class.java).setAction(ACTION_REFRESH).putExtra(EXTRA_ADDRESS, address),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+
         val big = RemoteViews(context.packageName, R.layout.notification_status).apply {
             setTextViewText(R.id.title_value, name)
-            setTextViewText(R.id.left_value, pct(left?.percent))
-            setProgressBar(R.id.left_bar, 100, left?.percent ?: 0, false)
-            setTextViewText(R.id.left_note, if (left?.charging == true) "Charging" else "Left")
-            setTextViewText(R.id.right_value, pct(right?.percent))
-            setProgressBar(R.id.right_bar, 100, right?.percent ?: 0, false)
-            setTextViewText(R.id.right_note, if (right?.charging == true) "Charging" else "Right")
-            if (case != null) {
-                setViewVisibility(R.id.case_col, View.VISIBLE)
-                setTextViewText(R.id.case_value, pct(case.percent))
-                setProgressBar(R.id.case_bar, 100, case.percent, false)
-                setTextViewText(R.id.case_note, if (case.charging) "Case · charging" else "Case")
-            } else {
-                setViewVisibility(R.id.case_col, View.GONE)
+            setOnClickPendingIntent(R.id.refresh, refresh)
+            // Live, it's always current: no need to ask.
+            setViewVisibility(R.id.refresh, if (live) View.GONE else View.VISIBLE)
+            setInt(R.id.refresh, "setColorFilter", quiet)
+            data class Tile(val level: com.shayor.cadence.data.oneplus.Level?, val col: Int, val value: Int, val bar: Int, val note: Int, val bolt: Int, val label: String)
+            val tiles = listOf(
+                Tile(left, R.id.left_col, R.id.left_value, R.id.left_bar, R.id.left_note, R.id.left_bolt, "Left"),
+                Tile(right, R.id.right_col, R.id.right_value, R.id.right_bar, R.id.right_note, R.id.right_bolt, "Right"),
+                Tile(case, R.id.case_col, R.id.case_value, R.id.case_bar, R.id.case_note, R.id.case_bolt, "Case"),
+            )
+            for (t in tiles) {
+                if (t.label == "Case" && t.level == null) {
+                    setViewVisibility(t.col, View.GONE)
+                    continue
+                }
+                setViewVisibility(t.col, View.VISIBLE)
+                setTextViewText(t.value, pct(t.level?.percent))
+                setProgressBar(t.bar, 100, t.level?.percent ?: 0, false)
+                setTextViewText(t.note, t.label)
+                setContentDescription(t.col, "${t.label} ${pct(t.level?.percent)}" + if (t.level?.charging == true) ", charging" else "")
+                setViewVisibility(t.bolt, if (t.level?.charging == true) View.VISIBLE else View.GONE)
+                setInt(t.bolt, "setColorFilter", charge)
+                if (Build.VERSION.SDK_INT >= 31) setColorStateList(t.bar, "setProgressTintList", ColorStateList.valueOf(tone(t.level)))
             }
-            // Noise control: four buttons, the current (or just-tapped) mode filled with the accent.
+            // Noise control: the current (or just-tapped) mode rests under a piece of glass, in the accent.
             val modes = listOf(
                 Triple(NoiseMode.Cancelling, R.id.mode_anc, R.id.mode_anc_icon to R.id.mode_anc_label),
                 Triple(NoiseMode.Adaptive, R.id.mode_adaptive, R.id.mode_adaptive_icon to R.id.mode_adaptive_label),
@@ -152,14 +216,10 @@ object ConnectNotifier {
                 val (icon, label) = parts
                 val current = mode == status.noise
                 setTextViewText(label, shortName(mode))
-                if (Build.VERSION.SDK_INT >= 31) {
-                    // A filled accent disc for the current mode; a quiet grey one for the rest.
-                    setInt(icon, "setBackgroundResource", if (current) R.drawable.notif_mode_bg_on else R.drawable.notif_mode_bg)
-                    setColorStateList(icon, "setBackgroundTintList", if (current) ColorStateList.valueOf(accent) else null)
-                    setInt(icon, "setColorFilter", if (current) onAccent else QUIET)
-                } else {
-                    setInt(icon, "setColorFilter", if (current) accent else QUIET)
-                }
+                // The current mode's name takes the accent, on its glass; the rest stay quiet.
+                if (current) setTextColor(label, accent)
+                setInt(button, "setBackgroundResource", if (current) R.drawable.notif_lens else 0)
+                setInt(icon, "setColorFilter", if (current) accent else quiet)
                 setContentDescription(button, mode.title + if (current) ", on" else "")
                 setOnClickPendingIntent(
                     button,
@@ -177,11 +237,25 @@ object ConnectNotifier {
                 setViewVisibility(R.id.mode_note, View.VISIBLE)
                 setTextViewText(R.id.mode_note, note)
             }
-            if (Build.VERSION.SDK_INT >= 31) {
-                val tint = ColorStateList.valueOf(accent)
-                for (bar in intArrayOf(R.id.left_bar, R.id.right_bar, R.id.case_bar)) {
-                    setColorStateList(bar, "setProgressTintList", tint)
-                }
+            setTextViewText(R.id.as_of, working ?: if (live) "Live · updates as your earbuds change" else "Battery as of $time · tap ↻ to update")
+        }
+
+        val small = RemoteViews(context.packageName, R.layout.notification_compact).apply {
+            setTextViewText(R.id.left_mini, mini(left?.percent))
+            setTextViewText(R.id.right_mini, mini(right?.percent))
+            if (case != null) {
+                setViewVisibility(R.id.case_mini_group, View.VISIBLE)
+                setTextViewText(R.id.case_mini, mini(case.percent))
+            } else {
+                setViewVisibility(R.id.case_mini_group, View.GONE)
+            }
+            val mode = status.noise
+            if (mode != null) {
+                setImageViewResource(R.id.mode_mini_icon, mode.notifIcon())
+                setInt(R.id.mode_mini_icon, "setColorFilter", accent)
+                setTextViewText(R.id.mode_mini_label, shortName(mode))
+            } else {
+                setTextViewText(R.id.mode_mini_label, "–")
             }
         }
 
@@ -195,16 +269,22 @@ object ConnectNotifier {
             .setColor(accent)
             .setContentTitle(name)
             .setContentText(summary)
-            .setSubText(if (working) "Switching…" else if (note != null) "Not changed" else "Connected")
+            .setSubText(working ?: if (note != null) "Not changed" else if (live) "Live" else "Connected")
+            // The header's time is when the levels were read, so how fresh they are is always in view.
+            .setWhen(at)
+            .setShowWhen(true)
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setCustomContentView(small)
             .setCustomBigContentView(big)
             .setContentIntent(open)
             .setSilent(true)
             .setOnlyAlertOnce(true)
             // Stays until it's swiped away (or the earbuds leave); opening Cadence from it keeps it.
             .setAutoCancel(false)
-            .setOngoing(false)
+            // Live, it's the service's notification and stays while the earbuds are connected.
+            .setOngoing(live)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
-        NotificationManagerCompat.from(context).notify(id(address), builder.build())
+        return builder.build()
     }
 }

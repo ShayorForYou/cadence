@@ -38,7 +38,7 @@ A calm, private companion app for **OnePlus Buds 4**. Battery, noise control, so
 
 | Feature | Status | Notes |
 |---|:---:|---|
-| Battery: left, right and case, with charging | ✅ | Live: updates the moment anything changes. The case only reports while an earbud is in it, so Cadence shows its last reading otherwise, and whether the case is open, closed or empty |
+| Battery: left, right and case, with charging | ✅ | Live: updates the moment anything changes, and in the notification too if you turn on Live battery. The case only reports while an earbud is in it, so Cadence shows its last reading otherwise, and whether the case is open, closed or empty |
 | Noise control: ANC on, Adaptive, Transparency, ANC off | ✅ | Also from the notification. The earbuds only switch mode while you're wearing them |
 | EQ presets: Balanced, Serenade, Bass | ✅ | |
 | Custom EQ, six bands | ✅ | Saved on the earbuds; locked until you tap Edit |
@@ -52,7 +52,7 @@ A calm, private companion app for **OnePlus Buds 4**. Battery, noise control, so
 | Dual connection | ✅ | Lists both connected devices, live as they join and leave |
 | Audio source | ⚠️ | Experimental. Choose which connected device plays; both stay connected, but the earbuds don't always follow a switch |
 | Alert volume | ✅ | The earbuds can't report it, so Cadence shows the level you last set |
-| Find my earbuds: ring left or right | ✅ | Each earbud rings on its own with Cadence's own sound, which swells to full volume. An earbud in the case can't be rung |
+| Find my earbuds: ring left or right | ✅ | Each earbud rings on its own with Cadence's own sound, at one steady volume. An earbud in the case can't be rung |
 | Sound check: a chime in each ear | ✅ | |
 | Now playing: artwork, title, play, pause, skip | ✅ | Needs Notification access, which you grant |
 | Firmware version | ✅ | |
@@ -63,7 +63,8 @@ A calm, private companion app for **OnePlus Buds 4**. Battery, noise control, so
 **At a glance**
 - Battery for each earbud and the case, with a charging indicator.
 - Noise control with one tap: ANC on, Adaptive, Transparency or ANC off.
-- A notification when the earbuds connect, with battery and four noise control buttons. It stays until you swipe it away, and nothing runs in the background.
+- A notification when the earbuds connect, with battery for each earbud and the case, four noise control buttons and a button to read the levels again. It stays until you swipe it away, and nothing runs in the background.
+- **Live battery**, if you turn it on: the notification follows the levels and noise mode as they change, for as long as the earbuds are connected.
 - The case shows whether it's open, closed or empty.
 - With dual connection, the audio source card (experimental) shows both connected devices and lets you choose which one plays.
 
@@ -80,9 +81,10 @@ A calm, private companion app for **OnePlus Buds 4**. Battery, noise control, so
 
 **And**
 - Now playing with artwork, play, pause and skip (with Notification access).
-- Ring each earbud on its own to find it, with a sound that starts softly and swells; Cadence warns you first if one is in your ear. A sound check plays a chime in each ear.
+- Ring each earbud on its own to find it, at one steady volume; Cadence warns you first if one is in your ear. A sound check plays a chime in each ear.
 - Alert volume for the earbuds' own sounds.
-- A glass design with light, dark or Auto theme, six accent colours or any colour you like.
+- A liquid glass design: switches, sliders and the tab bar lift, clear and magnify under your finger. Light, dark or Auto theme, with Pearl and five more colours, or any colour you like.
+- Smooth and light: nothing is drawn while you're not touching it, and nothing runs in the background unless you turn on Live battery.
 - Quiet notices in the app's own colours, which you can tap away.
 
 ## Privacy
@@ -93,7 +95,7 @@ Cadence has **no internet permission**: nothing leaves your phone. Bluetooth is 
 
 Get the latest APK from [Releases](../../releases/latest), about 1.5 MB. Requires Android 8.0 or newer.
 
-> The earbuds allow one app to control them at a time. Cadence lets go of the connection whenever it leaves the screen, so it and HeyMelody don't block each other.
+> The earbuds allow one app to control them at a time. Cadence lets go of the connection whenever it leaves the screen, so it and HeyMelody don't block each other. The exception is Live battery, which is off by default: while it's on and the earbuds are connected, Cadence keeps the connection, so other earbud apps can't connect.
 
 ## Building
 

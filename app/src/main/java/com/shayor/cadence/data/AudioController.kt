@@ -114,16 +114,6 @@ class AudioController(context: Context) {
     private var volumeBefore: Int? = null
     private var panLeft = 1f
     private var panRight = 1f
-    private var swellFrom = 0L
-
-    /** Raises a loud chime from a whisper to full over [SWELL_MS], evenly to the ear. */
-    private val swell = object : Runnable {
-        override fun run() {
-            val t = ((SystemClock.uptimeMillis() - swellFrom).toFloat() / SWELL_MS).coerceIn(0f, 1f)
-            gain(SWELL_START * Math.pow((1.0 / SWELL_START), t.toDouble()).toFloat())
-            if (t < 1f) main.postDelayed(this, 60)
-        }
-    }
 
     @Suppress("DEPRECATION") // the one call that both pans and scales a mono track
     private fun gain(level: Float) {
@@ -133,9 +123,8 @@ class AudioController(context: Context) {
     /**
      * Plays the chime through whatever takes this phone's media. [right] sends it to one side only
      * (true the right earbud, false the left). [loud] is for finding an earbud: the media volume
-     * goes right up for as long as it plays (and back when it stops), while the chime itself
-     * starts as a whisper and swells to full, so it never arrives all at once. Returns false if it
-     * couldn't start.
+     * goes right up for as long as it plays (and back when it stops), and the chime sounds at that
+     * one steady level from its first note to its last. Returns false if it couldn't start.
      */
     fun startFind(right: Boolean? = null, loud: Boolean = false): Boolean {
         if (track != null) return true
@@ -166,16 +155,12 @@ class AudioController(context: Context) {
         track = t
         panLeft = if (right == true) 0f else 1f
         panRight = if (right == false) 0f else 1f
+        gain(1f)
         if (loud) {
-            gain(SWELL_START)
             volumeBefore = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
             // Kept on disk too, so a chime cut short by the app being killed is undone at next start.
             prefs.edit().putInt(KEY_VOLUME_BEFORE, volumeBefore ?: 0).apply()
             setVolume(maxVolume)
-            swellFrom = SystemClock.uptimeMillis()
-            main.post(swell)
-        } else {
-            gain(1f)
         }
         t.play()
         _finding.value = true
@@ -186,7 +171,6 @@ class AudioController(context: Context) {
     /** Brings a loud chime back down to the volume it found, and keeps it playing (a bud went into an ear). */
     fun softenFind() {
         val before = volumeBefore ?: return
-        main.removeCallbacks(swell)
         setVolume(before)
         prefs.edit().remove(KEY_VOLUME_BEFORE).apply()
         volumeBefore = null
@@ -195,7 +179,6 @@ class AudioController(context: Context) {
 
     fun stopFind() {
         main.removeCallbacks(autoStop)
-        main.removeCallbacks(swell)
         track?.let {
             runCatching { it.stop() }
             it.release()
@@ -247,8 +230,5 @@ class AudioController(context: Context) {
         private const val CHIME_REPEATS = 16
         /** How long the chime plays before it stops on its own. */
         const val CHIME_MS = CHIME_REPEATS * PATTERN_MS
-        /** A loud chime starts at this share of full and takes this long to get there. */
-        private const val SWELL_START = 0.15f
-        private const val SWELL_MS = 6_000L
     }
 }

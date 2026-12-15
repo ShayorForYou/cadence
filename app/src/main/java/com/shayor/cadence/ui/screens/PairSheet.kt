@@ -83,7 +83,7 @@ fun PairSheet(vm: CadenceViewModel, onDismiss: () -> Unit, onOpenSettings: () ->
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = c.surface,
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp),
         scrimColor = Color.Black.copy(alpha = 0.32f),
         dragHandle = { SheetHandle() },
     ) {

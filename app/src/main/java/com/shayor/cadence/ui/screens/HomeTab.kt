@@ -65,6 +65,21 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.rotate
+import kotlin.math.cos
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.shayor.cadence.data.AudioDevice
@@ -110,6 +125,10 @@ import kotlin.math.sin
 import kotlin.math.PI
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Path
@@ -137,6 +156,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.material.icons.rounded.Bolt
 import com.shayor.cadence.ui.components.accentFill
 import com.shayor.cadence.ui.components.glassChip
+import com.shayor.cadence.ui.components.liquidPress
 
 @Composable
 fun ColumnScope.HomeTab(
@@ -229,16 +249,45 @@ private fun BatteryPanel(op: OnePlusState, loading: Boolean) {
         else -> caseState(op.wear, op.shut) ?: if (case == null) "Unknown" else "Last checked"
     }
     val shownCase = if (!anyBudInCase(op)) case?.copy(charging = false) else case
-    Panel(padding = 18.dp) {
-        SplitDial(op, loading)
-        com.shayor.cadence.ui.components.Hairline(Modifier.padding(top = 16.dp, bottom = 14.dp))
-        CaseRow(shownCase, caseNote, loading, art = {
-            CaseArt(Modifier.size(width = 34.dp, height = 22.dp), charging = case?.charging == true, presence = if (case == null) 0.45f else 1f, level = case?.percent)
-        })
+    val caseCharging = shownCase?.charging == true
+    val c = Cadence.colors
+    Panel(padding = 16.dp) {
+        // Left, the case, right, standing on one glass floor the way they'd sit on a table.
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .drawBehind {
+                    val y = FloorY.toPx()
+                    // The floor: a fine line of light, brightest in the middle.
+                    drawLine(
+                        Brush.horizontalGradient(listOf(Color.Transparent, c.text.copy(alpha = if (c.dark) 0.16f else 0.12f), Color.Transparent)),
+                        Offset(0f, y), Offset(size.width, y), 1.dp.toPx(),
+                    )
+                },
+        ) {
+            BatteryStand("Left", op.battery[Pod.Left], wearLabel(op.wear[Pod.Left]), loading, 0L, Modifier.weight(1f)) { lift ->
+                BudArt(right = false, modifier = Modifier.offset(y = 9.dp).size(width = 54.dp, height = 76.dp).graphicsLayer { translationY = lift() }, presence = presence(op.wear[Pod.Left]))
+            }
+            BatteryStand(
+                "Case", shownCase, if (caseCharging && caseNote !in CaseStates) "Charging" else caseNote, loading, 120L, Modifier.weight(1.1f),
+            ) { lift ->
+                CaseArt(
+                    Modifier.offset(y = 4.dp).size(width = 88.dp, height = 56.dp).graphicsLayer { translationY = lift() },
+                    charging = caseCharging, presence = if (case == null) 0.45f else 1f, level = case?.percent, open = caseNote == "Open",
+                )
+            }
+            BatteryStand("Right", op.battery[Pod.Right], wearLabel(op.wear[Pod.Right]), loading, 240L, Modifier.weight(1f)) { lift ->
+                BudArt(right = true, modifier = Modifier.offset(y = 9.dp).size(width = 54.dp, height = 76.dp).graphicsLayer { translationY = lift() }, presence = presence(op.wear[Pod.Right]))
+            }
+        }
     }
 }
 
-/** Arc colour for a level: green while charging, warm when low, else the accent. */
+/** Height of the stage the earbuds and case stand on, and where its floor runs. */
+private val StageHeight = 118.dp
+private val FloorY = 94.dp
+
+/** Bar colour for a level: green while charging, warm when low, else the accent. */
 @Composable
 private fun levelTone(level: Level?): Color = when {
     level?.charging == true -> ChargeGreen
@@ -246,220 +295,199 @@ private fun levelTone(level: Level?): Color = when {
     else -> Cadence.colors.accent
 }
 
-/** One fill that sweeps in the first time (after [delayMs]) and glides between readings. */
-@Composable
-private fun rememberFill(level: Level?, delayMs: Long): Animatable<Float, androidx.compose.animation.core.AnimationVector1D> {
-    val fill = remember { Animatable(0f) }
-    LaunchedEffect(level?.percent) {
-        if (fill.value == 0f) kotlinx.coroutines.delay(delayMs)
-        fill.animateTo((level?.percent ?: 0) / 100f, spring(dampingRatio = 0.88f, stiffness = 45f))
-    }
-    return fill
-}
-
-/** A soft breathing value while charging; null otherwise, so nothing runs at rest. */
-@Composable
-private fun rememberBreath(charging: Boolean): androidx.compose.runtime.State<Float>? =
-    if (charging) {
-        rememberInfiniteTransition(label = "charge").animateFloat(
-            0.35f, 1f, infiniteRepeatable(tween(1_200, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "charge-t",
-        )
-    } else null
-
 /**
- * The earbuds as one wide gauge split down the middle: the left earbud fills the left half and the
- * right earbud the right, each sweeping up from the bottom to its level with a glowing bead at the
- * tip, over faint quarter ticks. The pair sits in the arc; each number sits under its half.
+ * One battery: its earbud (or the case) standing on the glass floor with a soft reflection, and
+ * under it the reading, a slim glass level bar and a quiet line of status.
+ *
+ * While charging, and only then, it comes alive: a pool of green light breathes on the floor
+ * beneath it, the art floats a little above its reflection, and a sheen runs along the bar. A tap
+ * makes the art hop and the bar refill. Every moving value is read in a graphics layer or the draw
+ * phase, so nothing recomposes per frame, and at rest nothing runs.
  */
 @Composable
-private fun SplitDial(op: OnePlusState, loading: Boolean) {
+private fun BatteryStand(
+    label: String,
+    level: Level?,
+    note: String?,
+    loading: Boolean,
+    delayMs: Long,
+    modifier: Modifier = Modifier,
+    art: @Composable (lift: Density.() -> Float) -> Unit,
+) {
     val c = Cadence.colors
-    val left = op.battery[Pod.Left]
-    val right = op.battery[Pod.Right]
-    val lf = rememberFill(left, 0)
-    val rf = rememberFill(right, 140)
-    val lTone = levelTone(left)
-    val rTone = levelTone(right)
-    val lBreath = rememberBreath(left?.charging == true)
-    val rBreath = rememberBreath(right?.charging == true)
-    val track = c.text.copy(alpha = if (c.dark) 0.08f else 0.07f)
-    val tick = c.text.copy(alpha = if (c.dark) 0.22f else 0.18f)
-    Box(Modifier.fillMaxWidth().height(150.dp)) {
-        Canvas(Modifier.matchParentSize()) {
-            val stroke = 11.dp.toPx()
-            val r = minOf(size.width / 2f - stroke, size.height - stroke / 2f - 2.dp.toPx())
-            val center = Offset(size.width / 2f, size.height - stroke / 2f)
-            val box = Rect(center, r)
-            val gap = 7f // degrees, each side of the top
-            val half = 90f - gap
-            val cap = Stroke(stroke, cap = StrokeCap.Round)
-            // Tracks.
-            drawArc(track, 180f, half, false, box.topLeft, box.size, style = cap)
-            drawArc(track, 360f, -half, false, box.topLeft, box.size, style = cap)
-            // Quarter ticks along the inside of each half.
-            for (q in 1..3) {
-                for (side in 0..1) {
-                    val deg = if (side == 0) 180f + half * q / 4f else 360f - half * q / 4f
-                    val a = Math.toRadians(deg.toDouble())
-                    val rr = r - stroke * 1.25f
-                    drawCircle(tick, 1.6.dp.toPx(), Offset(center.x + (rr * kotlin.math.cos(a)).toFloat(), center.y + (rr * kotlin.math.sin(a)).toFloat()))
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val tone by animateColorAsState(levelTone(level), tween(500), label = "stand-tone")
+    val fill = remember { Animatable(0f) }
+    val hop = remember { Animatable(1f) }
+    LaunchedEffect(level?.percent) {
+        val target = (level?.percent ?: 0) / 100f
+        if (fill.value == 0f && target > 0f) kotlinx.coroutines.delay(delayMs)
+        fill.animateTo(target, spring(dampingRatio = 0.85f, stiffness = 60f))
+    }
+    val charging = level?.charging == true
+    val live = if (charging) rememberInfiniteTransition(label = "charging") else null
+    val breath = live?.animateFloat(0f, 1f, infiniteRepeatable(tween(1_700, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "breath")
+    val sheen = live?.animateFloat(0f, 1f, infiniteRepeatable(tween(1_800, easing = LinearEasing)), label = "sheen")
+    val low = level != null && level.percent <= 20 && !charging
+    val source = remember { MutableInteractionSource() }
+    val describe = buildString {
+        append(label)
+        if (level != null) append(", ${level.percent} percent")
+        if (charging) append(", charging") else if (note != null) append(", $note")
+    }
+    // How far the art rises: a slow float while charging, a hop when tapped.
+    val lift: Density.() -> Float = {
+        val h = hop.value
+        val jump = if (h < 1f) -sin(h * PI.toFloat()) * 9.dp.toPx() * (1f - h * 0.3f) else 0f
+        val float = breath?.value?.let { -(2.dp.toPx() + 3.dp.toPx() * it) } ?: 0f
+        jump + float
+    }
+
+    Column(
+        modifier
+            .clickable(source, indication = null, role = Role.Button) {
+                haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                scope.launch {
+                    hop.snapTo(0f)
+                    hop.animateTo(1f, tween(640, easing = LinearEasing))
+                }
+                scope.launch {
+                    val to = fill.targetValue
+                    fill.snapTo(0f)
+                    fill.animateTo(to, spring(dampingRatio = 0.85f, stiffness = 90f))
                 }
             }
-            fun half(fill: Float, tone: Color, breath: Float?, leftSide: Boolean) {
-                if (fill <= 0f) return
-                val sweep = half * fill
-                val start = if (leftSide) 180f else 360f
-                val signed = if (leftSide) sweep else -sweep
-                drawArc(
-                    // Brighter toward the top, softer at the base: the same on both halves.
-                    Brush.verticalGradient(listOf(tone, tone.copy(alpha = 0.6f)), startY = center.y - r, endY = center.y),
-                    start, signed, false, box.topLeft, box.size, style = cap,
-                )
-                // The glowing bead at the tip.
-                val endDeg = start + signed
-                val a = Math.toRadians(endDeg.toDouble())
-                val tip = Offset(center.x + (r * kotlin.math.cos(a)).toFloat(), center.y + (r * kotlin.math.sin(a)).toFloat())
-                // A faint halo and a small soft bead: a highlight, not a glow.
-                val glow = 0.18f * (breath ?: 0.7f)
-                drawCircle(Brush.radialGradient(listOf(tone.copy(alpha = glow), Color.Transparent), center = tip, radius = stroke * 1.15f), stroke * 1.15f, tip)
-                drawCircle(Color.White.copy(alpha = 0.7f), stroke * 0.16f, tip)
+            .semantics(mergeDescendants = true) { contentDescription = describe },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(StageHeight)
+                .clipToBounds()
+                .liquidPress(source, to = 1.04f)
+                .drawBehind {
+                    // A pool of charging light on the floor, breathing.
+                    val b = breath?.value ?: return@drawBehind
+                    val y = FloorY.toPx()
+                    val rx = size.width * 0.5f
+                    scale(1f, 0.22f, pivot = Offset(size.width / 2f, y)) {
+                        drawCircle(
+                            Brush.radialGradient(listOf(ChargeGreen.copy(alpha = 0.35f + 0.3f * b), Color.Transparent), Offset(size.width / 2f, y), rx),
+                            rx, Offset(size.width / 2f, y),
+                        )
+                    }
+                },
+        ) {
+            // The art, standing on the floor…
+            Box(Modifier.align(Alignment.TopCenter).height(FloorY).fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+                art(lift)
             }
-            half(lf.value, lTone, lBreath?.value, leftSide = true)
-            half(rf.value, rTone, rBreath?.value, leftSide = false)
+            // …and its reflection in the glass, flipped and fading away.
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .offset(y = FloorY)
+                    .height(FloorY)
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        scaleY = -1f
+                        transformOrigin = TransformOrigin(0.5f, 0f)
+                        translationY = FloorY.toPx()
+                        alpha = if (c.dark) 0.16f else 0.22f
+                        compositingStrategy = CompositingStrategy.Offscreen
+                    }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(
+                            Brush.verticalGradient(listOf(Color.Transparent, Color.Black), startY = size.height * 0.72f, endY = size.height),
+                            blendMode = BlendMode.DstIn,
+                        )
+                    },
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                art(lift)
+            }
         }
-        // The pair, resting in the arc.
-        Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            BudArt(right = false, modifier = Modifier.size(width = 40.dp, height = 64.dp), presence = presence(op.wear[Pod.Left]))
-            BudArt(right = true, modifier = Modifier.size(width = 40.dp, height = 64.dp), presence = presence(op.wear[Pod.Right]))
-        }
-    }
-    Spacer(Modifier.height(10.dp))
-    Row(Modifier.fillMaxWidth()) {
-        DialReadout("Left", left, wearLabel(op.wear[Pod.Left]), loading, Alignment.Start, Modifier.weight(1f))
-        DialReadout("Right", right, wearLabel(op.wear[Pod.Right]), loading, Alignment.End, Modifier.weight(1f))
-    }
-}
-
-@Composable
-private fun DialReadout(label: String, level: Level?, note: String?, loading: Boolean, align: Alignment.Horizontal, modifier: Modifier) {
-    val c = Cadence.colors
-    val low = level != null && level.percent <= 20 && !level.charging
-    Column(modifier, horizontalAlignment = align) {
-        Box(Modifier.height(32.dp), contentAlignment = Alignment.BottomStart) {
+        Spacer(Modifier.height(4.dp))
+        Box(Modifier.height(32.dp), contentAlignment = Alignment.Center) {
             if (level == null && loading) {
-                Placeholder(52.dp, 22.dp)
+                Placeholder(52.dp, 24.dp)
             } else {
                 Row(verticalAlignment = Alignment.Bottom) {
-                    if (level?.charging == true) Icon(Icons.Rounded.Bolt, "Charging", tint = ChargeGreen, modifier = Modifier.padding(end = 2.dp, bottom = 4.dp).size(16.dp))
                     // Counts up to the reading; only this Text recomposes while it runs.
                     val shown by animateIntAsState(level?.percent ?: 0, tween(1_100), label = "battery")
-                    Text(if (level == null) "–" else shown.toString(), style = MaterialTheme.typography.headlineSmall.copy(fontSize = 26.sp), color = if (low) LowWarm else c.text)
+                    Text(
+                        if (level == null) "–" else shown.toString(),
+                        style = MaterialTheme.typography.headlineSmall.copy(fontSize = 27.sp, fontWeight = FontWeight(650), letterSpacing = (-0.8).sp),
+                        color = if (low) LowWarm else c.text,
+                    )
                     if (level != null) {
-                        Text("%", style = MaterialTheme.typography.bodyMedium, color = c.textDim, modifier = Modifier.padding(start = 1.dp, bottom = 4.dp))
+                        Text("%", style = MaterialTheme.typography.bodyMedium, color = c.textDim, modifier = Modifier.padding(start = 1.dp, bottom = 5.dp))
+                    }
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = charging,
+                        enter = androidx.compose.animation.scaleIn(spring(dampingRatio = 0.5f, stiffness = 500f)) + androidx.compose.animation.fadeIn(),
+                        exit = androidx.compose.animation.scaleOut(tween(160)) + androidx.compose.animation.fadeOut(tween(160)),
+                    ) {
+                        Icon(Icons.Rounded.Bolt, null, tint = ChargeGreen, modifier = Modifier.padding(start = 2.dp, bottom = 6.dp).size(15.dp))
                     }
                 }
             }
         }
-        Text(label, style = MaterialTheme.typography.labelMedium, color = c.textDim, maxLines = 1)
-        Spacer(Modifier.height(6.dp))
-        StatusChip(if (level?.charging == true) "Charging" else note)
-    }
-}
-
-/**
- * A small tinted pill for a battery's state ("In ear", "Charging", "Last checked"…), with an icon.
- * Live states take a colour; the rest stay quiet. A new state crossfades in with a slight scale.
- */
-@Composable
-private fun StatusChip(status: String?) {
-    val c = Cadence.colors
-    androidx.compose.animation.AnimatedContent(
-        targetState = status,
-        transitionSpec = {
-            (androidx.compose.animation.fadeIn(tween(220)) + androidx.compose.animation.scaleIn(spring(dampingRatio = 0.7f, stiffness = 500f), initialScale = 0.85f)) togetherWith
-                androidx.compose.animation.fadeOut(tween(120))
-        },
-        label = "status-chip",
-    ) { s ->
-        if (s.isNullOrEmpty()) {
-            Spacer(Modifier.height(24.dp))
-            return@AnimatedContent
-        }
-        val (icon, tone) = when (s) {
-            "In ear" -> Icons.Rounded.Hearing to c.accent
-            "Charging" -> Icons.Rounded.Bolt to ChargeGreen
-            "In case" -> Icons.Rounded.Inventory2 to c.text
-            "Out" -> Icons.Rounded.BackHand to c.text
-            "Last checked" -> Icons.Rounded.History to c.text
-            "Open" -> Icons.Rounded.Inventory2 to c.accent
-            "Closed" -> Icons.Rounded.Lock to c.text
-            "Empty" -> Icons.Rounded.CheckBoxOutlineBlank to c.text
-            "Away" -> Icons.Rounded.LinkOff to c.textDim
-            else -> Icons.Rounded.QuestionMark to c.textDim
-        }
-        val live = tone == c.accent || tone == ChargeGreen
-        Row(
+        Spacer(Modifier.height(8.dp))
+        // A slim glass bar: a recessed track, the level in the tone with a lit top edge.
+        Spacer(
             Modifier
-                .height(24.dp)
-                .clip(CircleShape)
-                .background(tone.copy(alpha = if (live) (if (c.dark) 0.16f else 0.13f) else (if (c.dark) 0.08f else 0.06f)))
-                .border(1.dp, tone.copy(alpha = if (live) 0.28f else 0.10f), CircleShape)
-                .padding(start = 7.dp, end = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(icon, null, tint = if (live) tone else c.textDim, modifier = Modifier.size(13.dp))
-            Spacer(Modifier.width(5.dp))
-            Text(s, style = MaterialTheme.typography.labelMedium, color = if (live) tone else c.text.copy(alpha = 0.8f), maxLines = 1)
-        }
-    }
-}
-
-/** The case below the dial: drawing, name and state, a fine bar, and its percentage. */
-@Composable
-private fun CaseRow(level: Level?, note: String?, loading: Boolean, art: @Composable () -> Unit) {
-    val c = Cadence.colors
-    val fill = rememberFill(level, 280)
-    val tone = levelTone(level)
-    val breath = rememberBreath(level?.charging == true)
-    val track = c.text.copy(alpha = if (c.dark) 0.08f else 0.07f)
-    val charging = level?.charging == true
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(width = 44.dp, height = 36.dp), contentAlignment = Alignment.Center) { art() }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            // Name, state and number on one line, centred together; the bar beneath, aligned with the name.
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Case", style = MaterialTheme.typography.titleMedium, color = c.text, maxLines = 1)
-                Spacer(Modifier.width(10.dp))
-                // Where the case is, when that can be told; else whether it's charging.
-                StatusChip(if (charging && note !in CaseStates) "Charging" else note)
-                Spacer(Modifier.weight(1f))
-                if (level == null && loading) {
-                    Placeholder(40.dp, 18.dp)
-                } else {
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        val shown by animateIntAsState(level?.percent ?: 0, tween(1_100), label = "case")
-                        Text(if (level == null) "–" else shown.toString(), style = MaterialTheme.typography.titleMedium, color = c.text)
-                        if (level != null) Text("%", style = MaterialTheme.typography.bodySmall, color = c.textDim, modifier = Modifier.padding(start = 1.dp, bottom = 2.dp))
+                .width(64.dp)
+                .height(5.dp)
+                .drawWithCache {
+                    val r = CornerRadius(size.height / 2f)
+                    val track = c.text.copy(alpha = if (c.dark) 0.09f else 0.08f)
+                    onDrawBehind {
+                        drawRoundRect(track, cornerRadius = r)
+                        val f = fill.value.coerceIn(0f, 1f)
+                        if (f > 0.005f) {
+                            val w = (size.width * f).coerceAtLeast(size.height)
+                            drawRoundRect(
+                                Brush.horizontalGradient(listOf(lerp(tone, Color.White, if (c.dark) 0.0f else 0.25f).copy(alpha = 0.75f), tone), endX = w),
+                                size = Size(w, size.height), cornerRadius = r,
+                            )
+                            sheen?.value?.let { t ->
+                                val x = -w * 0.4f + w * 1.8f * t
+                                clipRect(right = w) {
+                                    drawRect(
+                                        Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.8f), Color.Transparent), startX = x - 14.dp.toPx(), endX = x + 14.dp.toPx()),
+                                    )
+                                }
+                            }
+                        }
                     }
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            Canvas(Modifier.fillMaxWidth().height(12.dp)) {
-                // Same stroke, track, fill and tip as the earbuds' dial, laid flat.
-                val h = 11.dp.toPx()
-                val top = (size.height - h) / 2f
-                val r = androidx.compose.ui.geometry.CornerRadius(h / 2f)
-                drawRoundRect(track, Offset(0f, top), androidx.compose.ui.geometry.Size(size.width, h), r)
-                val w = size.width * fill.value
-                if (w > 0f) {
-                    drawRoundRect(Brush.horizontalGradient(listOf(tone.copy(alpha = 0.6f), tone), startX = 0f, endX = w), Offset(0f, top), androidx.compose.ui.geometry.Size(w.coerceAtLeast(h), h), r)
-                    val tip = Offset((w - h / 2f).coerceAtLeast(h / 2f), size.height / 2f)
-                    val glow = 0.18f * (breath?.value ?: 0.7f)
-                    drawCircle(Brush.radialGradient(listOf(tone.copy(alpha = glow), Color.Transparent), center = tip, radius = h * 1.15f), h * 1.15f, tip)
-                    drawCircle(Color.White.copy(alpha = 0.7f), h * 0.16f, tip)
-                }
-            }
+                },
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(label, style = MaterialTheme.typography.labelLarge, color = c.text, maxLines = 1)
+        Spacer(Modifier.height(2.dp))
+        val status = if (charging) "Charging" else note
+        androidx.compose.animation.AnimatedContent(
+            targetState = status,
+            transitionSpec = {
+                (androidx.compose.animation.fadeIn(tween(240)) + androidx.compose.animation.slideInVertically(tween(240)) { it / 2 }) togetherWith
+                    (androidx.compose.animation.fadeOut(tween(140)) + androidx.compose.animation.slideOutVertically(tween(140)) { -it / 2 })
+            },
+            label = "stand-status",
+        ) { s ->
+            Text(
+                s ?: "",
+                style = MaterialTheme.typography.bodySmall,
+                color = when (s) {
+                    "Charging" -> ChargeGreen
+                    "In ear", "Open" -> c.text.copy(alpha = 0.82f)
+                    else -> c.textDim
+                },
+                maxLines = 1,
+            )
         }
     }
 }
@@ -477,11 +505,10 @@ private fun wearLabel(flags: Int?): String? = when {
     else -> "In case"
 }
 
-/** Full strength when out of the case; softened in the case; faint when away. */
+/** Full pearl whether worn or in the case (the status line says which); faint only when away. */
 private fun presence(flags: Int?): Float = when {
     flags == null -> 1f
-    flags and 0x04 == 0 -> 0.3f
-    flags and 0x01 == 0 -> 0.6f
+    flags and 0x04 == 0 -> 0.35f
     else -> 1f
 }
 
@@ -534,7 +561,7 @@ private fun RingTile(pod: Pod, ringing: Boolean, onToggle: () -> Unit, modifier:
         ) {
             BudArt(
                 right = pod == Pod.Right,
-                modifier = Modifier.size(width = 34.dp, height = 54.dp).graphicsLayer {
+                modifier = Modifier.size(width = 40.dp, height = 56.dp).graphicsLayer {
                     val p = pulse?.value ?: return@graphicsLayer
                     // A little ring-shake at the start of each pulse, still in between.
                     rotationZ = if (p < 0.25f) sin(p / 0.25f * 4f * PI.toFloat()) * 7f * (1f - p / 0.25f) else 0f
@@ -582,13 +609,20 @@ internal fun NoiseMode.icon(): ImageVector = when (this) {
     NoiseMode.Cancelling -> Icons.Rounded.NoiseControlOff
 }
 
+internal fun NoiseMode.glyph(): com.shayor.cadence.ui.icons.Glyph = when (this) {
+    NoiseMode.Off -> com.shayor.cadence.ui.icons.Glyph.Off
+    NoiseMode.Transparency -> com.shayor.cadence.ui.icons.Glyph.Transparency
+    NoiseMode.Adaptive -> com.shayor.cadence.ui.icons.Glyph.Adaptive
+    NoiseMode.Cancelling -> com.shayor.cadence.ui.icons.Glyph.Cancelling
+}
+
 private val noiseOrder = listOf(NoiseMode.Cancelling, NoiseMode.Adaptive, NoiseMode.Transparency, NoiseMode.Off)
 
 @Composable
 private fun NoisePanel(mode: NoiseMode?, onSelect: (NoiseMode) -> Unit, loading: Boolean) {
     val c = Cadence.colors
     Panel(padding = 14.dp) {
-        Segmented(noiseOrder, mode, { it.short() }, onSelect, icon = { it.icon() })
+        Segmented(noiseOrder, mode, { it.short() }, onSelect, glyph = { it.glyph() })
         AnimatedContent(
             targetState = mode,
             transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(120)) },
@@ -770,10 +804,10 @@ private fun RoundIcon(icon: ImageVector, label: String, onClick: () -> Unit, siz
     val source = remember { MutableInteractionSource() }
     Box(
         Modifier
-            .pressScale(source)
+            .liquidPress(source, to = if (filled) 1.08f else 1.1f)
             .size(size)
             .then(if (filled) Modifier.accentFill(CircleShape) else Modifier.glassChip())
-            .clickable(source, indication = null, role = Role.Button) {
+            .clickable(source, indication = androidx.compose.foundation.LocalIndication.current, role = Role.Button) {
                 haptics.performHapticFeedback(HapticFeedbackType.VirtualKey)
                 onClick()
             },

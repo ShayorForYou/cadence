@@ -14,8 +14,8 @@ android {
         applicationId = "com.shayor.cadence"
         minSdk = 26
         targetSdk = 37
-        versionCode = 4
-        versionName = "1.3.0"
+        versionCode = 5
+        versionName = "1.4.0"
         // The one native library (Compose's path helper) is built for four chip families; Android phones
         // new enough for Cadence are all ARM, so the two x86 copies are left out.
         ndk {
